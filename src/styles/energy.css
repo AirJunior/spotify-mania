@@ -1,0 +1,785 @@
+/* Spotify Mania · "Energy" layer.
+   Same palette (indigo ground, amber/orange lead, magenta second voice), pushed
+   further: hard offset shadows instead of glow, slanted marquee cuts, motion
+   that answers input (hover, select, play) and stays still otherwise. */
+
+.smania-root {
+  --sm-surface-3: #2a2250;
+  --sm-hot: color-mix(in srgb, var(--sm-accent) 55%, var(--sm-accent-2));
+  --sm-cut: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  --sm-snap: cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+/* ---------- Ground: texture + slow ambient light from the playing artwork ---------- */
+.sm-shell { isolation: isolate; }
+.sm-shell::before,
+.sm-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+/* Fine diagonal grain (static). */
+.sm-shell::after {
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 7px);
+}
+/* Two soft pools of the accents that drift very slowly. */
+.sm-shell::before {
+  background:
+    radial-gradient(40% 50% at 12% 8%, color-mix(in srgb, var(--sm-accent-2) 13%, transparent), transparent 70%),
+    radial-gradient(45% 55% at 92% 96%, color-mix(in srgb, var(--sm-accent) 11%, transparent), transparent 70%);
+  animation: sm-drift 38s ease-in-out infinite alternate;
+}
+@keyframes sm-drift {
+  to { transform: translate3d(2%, -2%, 0) scale(1.04); }
+}
+.sm-shell { background: var(--sm-bg); }
+.sm-rail,
+.sm-player { background: color-mix(in srgb, var(--sm-bg) 70%, black); }
+
+/* ---------- Navigation ---------- */
+.sm-rail { gap: 1px; border-right: 0; box-shadow: inset -1px 0 0 var(--sm-line); }
+.sm-rail-mark { margin-bottom: 14px; }
+.sm-rail-label {
+  margin: 14px 12px 4px;
+  font: 800 10px/1 var(--sm-display);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--sm-muted) 70%, transparent);
+}
+.sm-rail-mark + .sm-rail-label { margin-top: 0; }
+
+.sm-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border-left: 0;
+  border-radius: 6px;
+  padding: 9px 12px 7px;
+  font-size: 15px;
+  transition: color 140ms ease, background 140ms ease;
+}
+.sm-nav-item::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -2px;
+  background: currentColor;
+  -webkit-mask: var(--ic) center / contain no-repeat;
+  mask: var(--ic) center / contain no-repeat;
+  opacity: 0.75;
+  transition: transform 220ms var(--sm-snap), opacity 140ms ease, background 140ms ease;
+}
+/* Active bar: grows in from the middle. */
+.sm-nav-item::after {
+  content: "";
+  position: absolute;
+  left: -10px;
+  top: 6px;
+  bottom: 6px;
+  width: 4px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(var(--sm-accent), var(--sm-accent-2));
+  transform: scaleY(0);
+  transition: transform 260ms var(--sm-snap);
+}
+.sm-nav-item:hover { background: rgba(255, 255, 255, 0.04); }
+.sm-nav-item:hover::before { transform: translateX(2px) rotate(-6deg); opacity: 1; }
+.sm-nav-item:active::before { transform: scale(0.85); }
+.sm-nav-item[aria-current="true"] {
+  color: var(--sm-text);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sm-accent) 16%, transparent), transparent 85%);
+}
+.sm-nav-item[aria-current="true"]::before { background: var(--sm-accent); opacity: 1; }
+.sm-nav-item[aria-current="true"]::after { transform: scaleY(1); }
+.sm-nav-item.is-quiet::before { display: none; }
+.sm-nav-item.is-quiet { padding-left: 41px; }
+
+.sm-nav-item[data-v="home"] { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z'/%3E%3C/svg%3E"); }
+.sm-nav-item[data-v="search"] { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M20 20l-4.5-4.5'/%3E%3C/svg%3E"); }
+.sm-nav-item[data-v="library"] { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M5 4v16M10 4v16M15 5l4.5 15'/%3E%3C/svg%3E"); }
+.sm-nav-item[data-v="lyrics"] { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21'/%3E%3C/svg%3E"); }
+.sm-nav-item[data-v="queue"] { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h9'/%3E%3C/svg%3E"); }
+.sm-nav-item[data-v="play"] { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Cpath d='M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z'/%3E%3C/svg%3E"); }
+.sm-nav-item[data-v="charts"] { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M3.5 6h5M15.5 6h5M9.5 12h5M3.5 18h5M15.5 18h5'/%3E%3C/svg%3E"); }
+.sm-nav-item[data-v="settings"] { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='3.2'/%3E%3Cpath d='M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1'/%3E%3C/svg%3E"); }
+.sm-nav-item[data-v="diagnostics"] { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-8 4 16 3-8h4'/%3E%3C/svg%3E"); }
+
+/* ---------- Page transitions ---------- */
+.sm-page > * { animation: sm-rise 320ms var(--sm-ease) both; }
+.sm-page > *:nth-child(2) { animation-delay: 40ms; }
+.sm-page > *:nth-child(3) { animation-delay: 80ms; }
+.sm-page > *:nth-child(n + 4) { animation-delay: 110ms; }
+@keyframes sm-rise {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+/* ---------- Buttons ---------- */
+.smania-btn { transition: transform 140ms var(--sm-snap), box-shadow 140ms ease, border-color 140ms ease, background 140ms ease, filter 140ms ease; }
+.smania-btn:hover:not(:disabled) { transform: translateY(-1px); }
+.smania-btn.is-play:hover:not(:disabled) { filter: brightness(1.06); }
+
+/* ---------- Song lists (shell pages) ---------- */
+.sm-track {
+  position: relative;
+  transition: background 160ms ease, translate 200ms var(--sm-ease);
+}
+.sm-track::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--sm-accent);
+  transform: scaleY(0);
+  transition: transform 200ms var(--sm-snap);
+}
+.sm-track:hover,
+.sm-track:focus-within {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sm-accent) 9%, transparent), rgba(255, 255, 255, 0.025) 60%);
+  translate: 3px 0;
+}
+.sm-track:hover::before,
+.sm-track:focus-within::before { transform: scaleY(1); }
+.sm-track-art { transition: transform 220ms var(--sm-snap), box-shadow 220ms ease; }
+.sm-track:hover .sm-track-art { transform: scale(1.08) rotate(-2deg); box-shadow: 3px 3px 0 var(--sm-accent-2); }
+.sm-track-actions { translate: 6px 0; transition: opacity 140ms ease, translate 180ms var(--sm-ease); }
+.sm-track:hover .sm-track-actions,
+.sm-track:focus-within .sm-track-actions { translate: 0 0; }
+
+/* Playing track (any list). */
+.sm-track.is-now .sm-track-title { color: var(--sm-accent-2); }
+.sm-track.is-now::before { transform: scaleY(1); background: var(--sm-accent-2); }
+.sm-track.is-now .sm-track-n { color: var(--sm-accent-2); }
+.sm-track.is-now .sm-track-sub::before,
+.smania-wheel-row.is-now .smania-wheel-sub::before {
+  content: "● Now playing  ";
+  color: var(--sm-accent-2);
+  font: 800 10px/1 var(--sm-display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  animation: sm-blink 1.6s ease-in-out infinite;
+}
+@keyframes sm-blink {
+  50% { opacity: 0.45; }
+}
+
+/* Tiles: lift with a hard pink shadow. */
+.sm-tile-art,
+.sm-lib-art { transition: transform 220ms var(--sm-snap), box-shadow 220ms ease; }
+.sm-tile:hover .sm-tile-art,
+.sm-lib-item:hover .sm-lib-art {
+  transform: translate(-3px, -4px);
+  box-shadow: 6px 7px 0 var(--sm-accent-2);
+}
+.sm-tile-name,
+.sm-lib-item .sm-tile-name { transition: color 140ms ease; }
+.sm-tile:hover .sm-tile-name,
+.sm-lib-item:hover .sm-tile-name { color: var(--sm-accent); }
+
+/* Search: the field lights up while typing. */
+.sm-search-input,
+.smania-lib-search { transition: border-color 140ms ease, box-shadow 200ms ease; }
+.sm-search-input:focus,
+.smania-lib-search:focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--sm-accent) 18%, transparent), 4px 5px 0 var(--sm-accent-2); }
+
+/* ---------- Song select: library column ---------- */
+.smania-chip-btn {
+  position: relative;
+  background: transparent;
+  color: var(--sm-muted);
+  border-radius: 0;
+  padding: 6px 6px 8px;
+}
+.smania-chip-btn::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--sm-accent);
+  transform: scaleX(0);
+  transition: transform 220ms var(--sm-snap);
+}
+.smania-chip-btn:hover { background: transparent; color: var(--sm-text); }
+.smania-chip-btn[aria-pressed="true"] { background: transparent; color: var(--sm-text); }
+.smania-chip-btn[aria-pressed="true"]::after { transform: scaleX(1); }
+
+.smania-lib-item { transition: background 150ms ease, translate 200ms var(--sm-ease); }
+.smania-lib-item:hover { translate: 3px 0; }
+.smania-lib-img { transition: transform 220ms var(--sm-snap); }
+.smania-lib-item:hover .smania-lib-img { transform: rotate(-3deg) scale(1.06); }
+.smania-lib-item.is-active {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--sm-accent) 16%, transparent), transparent);
+  box-shadow: inset 3px 0 0 var(--sm-accent);
+}
+.smania-lib-item.is-active .smania-lib-name { color: var(--sm-accent); }
+
+/* ---------- Song wheel ---------- */
+.smania-filter { font-size: 18px; transition: border-color 160ms ease; }
+.smania-wheel-head { position: relative; }
+
+.smania-wheel-row {
+  background: color-mix(in srgb, var(--sm-surface) 72%, transparent);
+  border: 0;
+  border-radius: 4px;
+  transition: transform 260ms var(--sm-ease), opacity 220ms ease, background 160ms ease, translate 200ms var(--sm-ease), height 220ms var(--sm-ease);
+}
+.smania-wheel-row::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--sm-accent);
+  transform: scaleY(0);
+  transition: transform 200ms var(--sm-snap);
+}
+.smania-wheel-row:hover { background: color-mix(in srgb, var(--sm-surface-3) 85%, transparent); translate: 4px 0; }
+.smania-wheel-row:hover::before { transform: scaleY(1); }
+.smania-wheel-art { transition: transform 240ms var(--sm-snap); }
+.smania-wheel-row:hover .smania-wheel-art { transform: scale(1.08) rotate(-3deg); }
+
+/* Selected: slanted slab with a lit edge, a one-shot sheen, and depth. */
+.smania-wheel-row.is-selected {
+  border: 0;
+  box-shadow: none;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--sm-accent) 22%, var(--sm-surface-2)), var(--sm-surface-2) 55%, color-mix(in srgb, var(--sm-accent-2) 16%, var(--sm-surface-2)));
+  box-shadow: 0 6px 0 color-mix(in srgb, var(--sm-accent-deep) 85%, black), 0 18px 30px rgba(0, 0, 0, 0.35);
+  translate: 6px 0;
+  overflow: hidden;
+}
+.smania-wheel-row.is-selected::before {
+  width: 5px;
+  transform: scaleY(1);
+  background: linear-gradient(var(--sm-accent), var(--sm-accent-2));
+}
+.smania-wheel-row.is-selected::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.16) 50%, transparent 65%);
+  transform: translateX(-110%);
+  animation: sm-sheen 720ms var(--sm-ease) 60ms both;
+}
+@keyframes sm-sheen {
+  to { transform: translateX(110%); }
+}
+.smania-wheel-row.is-selected .smania-wheel-art {
+  box-shadow: 4px 4px 0 var(--sm-accent-2);
+  animation: sm-pop 360ms var(--sm-snap) both;
+}
+@keyframes sm-pop {
+  from { transform: scale(0.82) rotate(-4deg); }
+}
+.is-selected .smania-wheel-title { font-size: 23px; letter-spacing: -0.01em; }
+.is-selected .smania-wheel-sub { color: color-mix(in srgb, var(--sm-text) 75%, transparent); }
+
+/* Chart availability: a quiet dash for none, a punchy slab for charts. */
+.smania-wheel-row .smania-tag.is-none { box-shadow: none; opacity: 0.5; padding: 0; }
+.smania-wheel-row .smania-tag.is-chart {
+  clip-path: var(--sm-cut);
+  border-radius: 2px;
+  padding-right: 12px;
+  background: var(--sm-accent-2);
+}
+.smania-wheel-row.is-selected .smania-tag.is-chart { background: var(--sm-accent); color: #2b1700; }
+
+/* Loading: a shimmer sweeps across row-shaped skeletons. */
+.smania-wheel.is-loading::before {
+  background:
+    linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.06) 50%, transparent 70%) 0 0 / 200% 100%,
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0 48px, transparent 48px 58px);
+  animation: sm-shimmer 1.3s linear infinite;
+}
+@keyframes sm-shimmer {
+  from { background-position: 150% 0, 0 0; }
+  to { background-position: -50% 0, 0 0; }
+}
+
+/* ---------- Selected song: the focus of the screen ---------- */
+.smania-detail { gap: 8px; padding: 4px 8px 8px 4px; }
+.smania-detail > * { animation: sm-rise 380ms var(--sm-ease) both; }
+.smania-detail > :nth-child(2) { animation-delay: 50ms; }
+.smania-detail > :nth-child(3) { animation-delay: 80ms; }
+.smania-detail > :nth-child(4) { animation-delay: 110ms; }
+.smania-detail > :nth-child(n + 5) { animation-delay: 150ms; }
+.smania-detail.is-same > *,
+.smania-detail.is-same .smania-detail-img { animation: none; }
+
+.smania-detail-art { position: relative; margin: 0 14px 24px 0; perspective: 900px; }
+.smania-detail-img {
+  max-width: min(300px, 40vh);
+  border: 0;
+  border-radius: 6px;
+  box-shadow: 10px 10px 0 var(--sm-accent-2), 0 24px 40px rgba(0, 0, 0, 0.45);
+  transform: rotate(-1.5deg);
+  transition: transform 420ms var(--sm-snap), box-shadow 300ms ease;
+  animation: sm-sleeve 520ms var(--sm-snap) both;
+}
+.smania-detail-art:hover .smania-detail-img {
+  transform: rotate(0deg) rotateY(-8deg) translateY(-3px);
+  box-shadow: 14px 12px 0 var(--sm-accent-2), 0 30px 48px rgba(0, 0, 0, 0.5);
+}
+@keyframes sm-sleeve {
+  from { opacity: 0; transform: rotate(-6deg) translateX(-18px) scale(0.94); }
+}
+
+.smania-detail > .smania-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sm-accent-2);
+}
+.smania-detail > .smania-kicker::after {
+  content: "";
+  flex: 1;
+  height: 2px;
+  max-width: 80px;
+  background: linear-gradient(90deg, var(--sm-accent-2), transparent);
+}
+.smania-detail-title {
+  font-size: clamp(30px, 3vw, 44px);
+  line-height: 0.98;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+}
+.smania-detail-sub { font-size: 15px; }
+.smania-detail-meta {
+  margin: 10px 0 6px;
+  padding: 10px 0;
+  border-block: 1px solid var(--sm-line);
+}
+.smania-detail-meta dt { font: 800 10px/1.8 var(--sm-display); letter-spacing: 0.14em; text-transform: uppercase; }
+
+/* Difficulty: each tier has its own colour along the pink → orange ramp, and a level meter. */
+.smania-diffs { gap: 8px; margin: 6px 0; }
+.smania-diff-btn {
+  --d: var(--sm-muted);
+  position: relative;
+  min-width: 96px;
+  padding: 8px 12px 12px;
+  border: 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--d) 9%, var(--sm-surface));
+  clip-path: var(--sm-cut);
+  transition: transform 200ms var(--sm-snap), background 160ms ease;
+}
+.smania-diff-btn[data-diff="beginner"] { --d: #b8a8ff; }
+.smania-diff-btn[data-diff="easy"] { --d: #ff8fd0; }
+.smania-diff-btn[data-diff="normal"] { --d: var(--sm-accent-2); }
+.smania-diff-btn[data-diff="hard"] { --d: var(--sm-hot); }
+.smania-diff-btn[data-diff="expert"] { --d: var(--sm-accent); }
+.smania-diff-btn b { color: var(--d); }
+.smania-diff-btn i { color: var(--sm-muted); }
+/* Level meter along the bottom edge. */
+.smania-diff-btn::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: calc(var(--lv, 0.3) * 100%);
+  background: var(--d);
+  transition: height 160ms ease;
+}
+.smania-diff-btn:hover { transform: translateY(-2px); background: color-mix(in srgb, var(--d) 16%, var(--sm-surface)); }
+.smania-diff-btn[aria-pressed="true"] {
+  border: 0;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--d) 26%, var(--sm-surface-2));
+  transform: translateY(-3px);
+  animation: sm-pick 300ms var(--sm-snap);
+}
+.smania-diff-btn[aria-pressed="true"] b { color: var(--sm-text); }
+.smania-diff-btn[aria-pressed="true"]::after { height: 5px; }
+@keyframes sm-pick {
+  from { transform: translateY(0) scale(0.94); }
+}
+.smania-detail.is-same .smania-diff-btn[aria-pressed="true"] { animation: sm-pick 300ms var(--sm-snap); }
+
+/* The Play button: a slanted marquee slab with a sheen on hover. */
+.smania-detail-actions > .smania-btn.is-play:first-child {
+  position: relative;
+  overflow: hidden;
+  min-width: 200px;
+  padding: 14px 34px 11px 30px;
+  font-size: 24px;
+  letter-spacing: 0.06em;
+  border: 0;
+  border-radius: 4px;
+  transform: skewX(-8deg);
+  background: linear-gradient(100deg, var(--sm-accent), var(--sm-hot));
+  box-shadow: 0 5px 0 var(--sm-accent-deep);
+}
+.smania-detail-actions > .smania-btn.is-play:first-child::before {
+  content: "▶";
+  margin-right: 12px;
+  font-size: 0.75em;
+  vertical-align: 2px;
+}
+.smania-detail-actions > .smania-btn.is-play:first-child::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.35) 50%, transparent 65%);
+  transform: translateX(-120%);
+}
+.smania-detail-actions > .smania-btn.is-play:first-child:hover::after { transition: transform 600ms var(--sm-ease); transform: translateX(120%); }
+.smania-detail-actions > .smania-btn.is-play:first-child:hover:not(:disabled) { transform: skewX(-8deg) translate(-2px, -2px); box-shadow: 2px 7px 0 var(--sm-accent-deep); }
+.smania-detail-actions > .smania-btn.is-play:first-child:active { transform: skewX(-8deg) translateY(3px); box-shadow: 0 1px 0 var(--sm-accent-deep); }
+
+/* Generated / status notes read as a side annotation, not an alert. */
+.smania-detail .smania-note { font-size: 12.5px; border-left-color: var(--sm-accent-2); }
+.smania-detail button:disabled.smania-btn { animation: sm-blink 1s ease-in-out infinite; }
+
+/* ---------- Player bar ---------- */
+.sm-player { border-top: 0; box-shadow: inset 0 2px 0 color-mix(in srgb, var(--sm-accent) 30%, transparent); }
+.sm-pb-img { transition: transform 300ms var(--sm-snap), box-shadow 300ms ease; }
+.sm-pb.is-playing .sm-pb-img { box-shadow: 3px 3px 0 var(--sm-accent-2); }
+.sm-pb-eq { display: none; flex: none; }
+.sm-pb.is-playing .sm-pb-eq { display: inline-flex; }
+.sm-pb-play { transition: transform 160ms var(--sm-snap), box-shadow 160ms ease; }
+.sm-pb-play:hover { transform: scale(1.07); }
+.sm-pb-icon { transition: color 140ms ease, transform 160ms var(--sm-snap); }
+.sm-pb-icon:hover { transform: scale(1.15); }
+.sm-pb-text { position: relative; }
+.sm-pb-text::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 2px;
+  background: var(--sm-accent);
+  transform: scaleX(0);
+  transition: transform 200ms var(--sm-snap);
+}
+.sm-pb-text:hover::after { transform: scaleX(1); }
+
+/* Toast slides in with a hard shadow. */
+.sm-toast { box-shadow: 4px 5px 0 var(--sm-accent-2); }
+.sm-toast.is-error { box-shadow: 4px 5px 0 var(--sm-fail); }
+
+/* ---------- Reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .sm-shell::before,
+  .sm-page > *,
+  .smania-detail > *,
+  .smania-detail-img,
+  .smania-wheel-row.is-selected::after,
+  .smania-wheel-row.is-selected .smania-wheel-art,
+  .smania-diff-btn[aria-pressed="true"],
+  .sm-track.is-now .sm-track-sub::before,
+  .smania-wheel-row.is-now .smania-wheel-sub::before,
+  .smania-wheel.is-loading::before { animation: none; }
+  .sm-track,
+  .smania-wheel-row,
+  .smania-lib-item { translate: none !important; }
+}
+
+/* Narrow rail keeps icons, drops labels' extra spacing. */
+@media (max-width: 900px) {
+  .sm-rail-label { display: none; }
+  .sm-nav-item { justify-content: center; font-size: 0; gap: 0; padding: 11px 0; }
+  .sm-nav-item::before { width: 20px; height: 20px; margin: 0; }
+}
+
+/* ---------- Gameplay HUD feedback ---------- */
+.smania-hud-acc { transition: color 300ms ease; }
+.smania-hud-acc[data-tier="s"] { color: var(--sm-accent); }
+.smania-hud-acc[data-tier="a"] { color: #7dffb2; }
+.smania-hud-acc[data-tier="b"] { color: #7ec8ff; }
+.smania-hud-acc[data-tier="c"] { color: #ff8fa6; }
+.smania-hud-score { transform-origin: left bottom; }
+.smania-hud-best[hidden] { display: none; }
+.smania-hud-best {
+  justify-self: start;
+  padding: 4px 8px 3px;
+  border-radius: 3px;
+  background: var(--sm-accent-2);
+  color: #fff;
+  font: 800 11px/1 var(--sm-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  box-shadow: 3px 3px 0 color-mix(in srgb, var(--sm-accent-2) 45%, black);
+}
+
+/* Score panel placement (Settings → Effects & HUD). */
+.smania-game[data-score-align="top"] .smania-hud.is-right { align-self: start; padding-top: 22px; }
+.smania-game[data-score-align="middle"] .smania-hud.is-right { align-self: center; }
+@media (min-width: 861px) {
+  .smania-game[data-score-side="left"] .smania-hud.is-right { grid-column: 1; grid-row: 1; justify-self: end; text-align: right; }
+  .smania-game[data-score-side="left"] .smania-hud.is-right .smania-hud-score { transform-origin: right bottom; }
+  .smania-game[data-score-side="left"] .smania-hud.is-right .smania-hud-best { justify-self: end; }
+  .smania-game[data-score-side="left"] .smania-hud.is-left { grid-column: 3; grid-row: 1; justify-self: start; text-align: left; }
+  .smania-game[data-score-side="left"] .smania-stage-wrap { grid-column: 2; grid-row: 1; }
+}
+
+/* Gameplay entrance: the HUD slides in from the sides. */
+.smania-game .smania-hud.is-left { animation: sm-hud-in 420ms var(--sm-ease) both; --from: -14px; }
+.smania-game .smania-hud.is-right { animation: sm-hud-in 420ms var(--sm-ease) 60ms both; --from: 14px; }
+.smania-game[data-score-side="left"] .smania-hud.is-left { --from: 14px; }
+.smania-game[data-score-side="left"] .smania-hud.is-right { --from: -14px; }
+@keyframes sm-hud-in {
+  from { opacity: 0; transform: translateX(var(--from)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .smania-game .smania-hud.is-left,
+  .smania-game .smania-hud.is-right { animation: none; }
+}
+
+/* ---------- spotify!mania wordmark ---------- */
+.sm-logo {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  padding: 2px 6px 13px 2px;
+  font: 800 27px/1 var(--sm-display);
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  transform: skewX(-8deg);
+  user-select: none;
+}
+.sm-logo-a { color: var(--sm-text); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55); }
+.sm-logo-b {
+  background: linear-gradient(100deg, var(--sm-accent), var(--sm-hot) 35%, var(--sm-accent-2) 65%, var(--sm-accent)) 0 0 / 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.55));
+  animation: sm-logo-shine 8s linear infinite;
+}
+@keyframes sm-logo-shine { to { background-position: -200% 0; } }
+/* The "!" is a stem plus a falling note for its dot. */
+.sm-logo-bang {
+  position: relative;
+  align-self: stretch;
+  width: 0.34em;
+  margin: 0 0.05em 0 0.07em;
+  transform: rotate(12deg);
+}
+.sm-logo-bang::before {
+  content: "";
+  position: absolute;
+  left: 0.06em;
+  top: 0.04em;
+  width: 0.23em;
+  height: 0.62em;
+  border-radius: 0.12em;
+  background: var(--sm-accent-2);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+.sm-logo-bang i {
+  position: absolute;
+  left: 0.02em;
+  bottom: 0.02em;
+  width: 0.31em;
+  height: 0.25em;
+  border-radius: 50%;
+  background: var(--sm-accent);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+  animation: sm-logo-drop 4.5s var(--sm-snap) infinite;
+}
+@keyframes sm-logo-drop {
+  0%, 78%, 100% { transform: translateY(0); }
+  84% { transform: translateY(-0.42em); }
+  90% { transform: translateY(0.05em) scaleX(1.25) scaleY(0.8); }
+  95% { transform: translateY(0); }
+}
+/* Four lane keys under the word; they "hit" in a little pattern now and then. */
+.sm-logo-keys {
+  position: absolute;
+  left: 3px;
+  right: 6px;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.sm-logo-keys i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sm-accent);
+  opacity: 0.55;
+  transform-origin: bottom;
+  animation: sm-logo-key 4.5s ease-out infinite;
+}
+.sm-logo-keys i:nth-child(2),
+.sm-logo-keys i:nth-child(3) { background: var(--sm-accent-2); }
+.sm-logo-keys i:nth-child(1) { animation-delay: 3.75s; }
+.sm-logo-keys i:nth-child(2) { animation-delay: 3.9s; }
+.sm-logo-keys i:nth-child(3) { animation-delay: 4.05s; }
+.sm-logo-keys i:nth-child(4) { animation-delay: 3.9s; }
+@keyframes sm-logo-key {
+  0%, 100% { opacity: 0.55; transform: none; }
+  4% { opacity: 1; transform: scaleY(1.9); }
+  14% { opacity: 0.55; transform: none; }
+}
+.sm-logo:hover .sm-logo-bang { animation: sm-logo-wiggle 420ms var(--sm-snap); }
+@keyframes sm-logo-wiggle { 30% { transform: rotate(-14deg); } 65% { transform: rotate(18deg); } }
+.sm-rail .sm-logo { align-self: flex-start; margin: 0 6px 16px; }
+.sm-rail .sm-rail-mark { border-bottom: 0; }
+.smania-topline .sm-logo { font-size: 30px; }
+
+/* ---------- Lyrics ---------- */
+@property --w { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+
+.sm-lyrics-bg { animation: sm-lyrics-drift 40s ease-in-out infinite alternate; will-change: transform; }
+@keyframes sm-lyrics-drift {
+  from { transform: scale(1.04) translate3d(-2%, -1%, 0); }
+  to { transform: scale(1.18) translate3d(2%, 2%, 0) rotate(3deg); }
+}
+/* Two slow accent pools over the artwork wash (transform-only animation). */
+.sm-main:has(> .sm-lyrics-bg)::after {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(35% 40% at 20% 30%, color-mix(in srgb, var(--sm-accent-2) 16%, transparent), transparent 70%),
+    radial-gradient(35% 40% at 80% 75%, color-mix(in srgb, var(--sm-accent) 13%, transparent), transparent 70%);
+  animation: sm-lyrics-pools 26s ease-in-out infinite alternate;
+}
+@keyframes sm-lyrics-pools { to { transform: translate3d(4%, -3%, 0) rotate(6deg); } }
+
+.sm-lyrics-art { border-radius: 50%; box-shadow: 0 0 0 3px var(--sm-accent-2), 4px 5px 0 3px rgba(0, 0, 0, 0.5); animation: sm-spin 16s linear infinite; }
+@keyframes sm-spin { to { transform: rotate(360deg); } }
+.sm-page:has(.sm-lyrics.is-paused) .sm-lyrics-art { animation-play-state: paused; }
+.sm-lyrics-title { font-size: 26px; letter-spacing: -0.01em; }
+
+.sm-lyrics.is-page { gap: 12px; padding: 24vh 0 45vh; }
+.sm-lyric {
+  font: 800 clamp(26px, 3.4vw, 44px)/1.14 var(--sm-display);
+  letter-spacing: -0.01em;
+  color: rgba(244, 239, 255, 0.2);
+  transition: color 280ms ease, transform 380ms var(--sm-ease);
+}
+.sm-lyric.is-past { color: rgba(244, 239, 255, 0.26); }
+.sm-lyric[data-d="-1"], .sm-lyric[data-d="1"] { color: rgba(244, 239, 255, 0.5); }
+.sm-lyric[data-d="2"], .sm-lyric[data-d="-2"] { color: rgba(244, 239, 255, 0.36); }
+.sm-lyric[data-d="3"], .sm-lyric[data-d="-3"] { color: rgba(244, 239, 255, 0.28); }
+.sm-lyric:hover { color: rgba(244, 239, 255, 0.78); }
+.sm-lyric.is-active,
+.sm-lyric.is-now {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: rgba(244, 239, 255, 0.36);
+}
+.sm-lyric.is-active { transform: scale(1.07) translateX(8px); }
+
+/* Words: light up (with a hop) as they are sung; the current one fills left to right. */
+.sm-w { display: inline-block; transition: color 220ms ease, text-shadow 320ms ease; }
+.sm-w.is-lit {
+  color: var(--sm-text);
+  text-shadow: 0 0 22px color-mix(in srgb, var(--sm-accent-2) 55%, transparent), 0 2px 0 rgba(0, 0, 0, 0.35);
+  animation: sm-word 340ms var(--sm-snap);
+}
+@keyframes sm-word {
+  35% { transform: translateY(-6px) scale(1.07); }
+  100% { transform: none; }
+}
+.sm-w.is-cur {
+  background: linear-gradient(90deg, var(--sm-accent) var(--w), transparent var(--w));
+  -webkit-background-clip: text;
+  background-clip: text;
+  transition: --w 110ms linear;
+}
+.sm-lyric:not(.is-active):not(.is-now) .sm-w { color: inherit; text-shadow: none; background: none; animation: none; }
+
+/* Instrumental gaps: three pulsing dots and a thin fill toward the next line. */
+.sm-dots { display: inline-flex; gap: 0.28em; align-items: center; height: 1em; }
+.sm-dots i { width: 0.3em; height: 0.3em; border-radius: 50%; background: currentColor; }
+.is-active .sm-dots i,
+.is-now .sm-dots i { background: var(--sm-accent-2); animation: sm-dot 1.2s ease-in-out infinite; }
+.sm-dots i:nth-child(2) { animation-delay: 0.15s; }
+.sm-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes sm-dot {
+  0%, 100% { transform: scale(0.65); opacity: 0.45; }
+  50% { transform: scale(1.15); opacity: 1; }
+}
+.sm-lyric.is-gap.is-active::after {
+  content: "";
+  display: block;
+  width: 4.6em;
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--sm-accent-2) var(--p, 0%), rgba(255, 255, 255, 0.12) var(--p, 0%));
+}
+.sm-lyrics.is-paused .sm-dots i,
+.sm-lyrics.is-paused .sm-w { animation-play-state: paused; }
+
+/* In-game (compact): same karaoke, smaller glow. */
+.sm-lyrics.is-compact .is-now .sm-w.is-lit { text-shadow: 0 0 14px color-mix(in srgb, var(--sm-accent-2) 45%, transparent); }
+
+/* Long track lists: invisible marker that loads the next batch of rows. */
+.sm-tracks-more { height: 1px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-logo-b, .sm-logo-bang i, .sm-logo-keys i, .sm-lyrics-bg, .sm-lyrics-art,
+  .sm-main:has(> .sm-lyrics-bg)::after, .sm-w.is-lit, .sm-dots i { animation: none !important; }
+  .sm-lyric.is-active { transform: none; }
+}
+
+/* ---------- Music-reactive accents (shell/music-pulse.ts; Spotify beat analysis) ---------- */
+/* Logo: the lane key for the current beat lights up (beats cycle through the four keys). */
+.sm-logo.is-live .sm-logo-keys i { animation: none; }
+.sm-logo.is-live[data-beat="0"] .sm-logo-keys i:nth-child(1),
+.sm-logo.is-live[data-beat="1"] .sm-logo-keys i:nth-child(2),
+.sm-logo.is-live[data-beat="2"] .sm-logo-keys i:nth-child(3),
+.sm-logo.is-live[data-beat="3"] .sm-logo-keys i:nth-child(4) {
+  opacity: calc(0.55 + 0.45 * var(--sm-beat, 0));
+  transform: scaleY(calc(1 + var(--sm-beat, 0)));
+}
+.sm-logo.is-live .sm-logo-bang i { animation: none; transform: translateY(calc(var(--sm-beat, 0) * -0.1em)); }
+
+/* Player bar: a ring on the play button on each beat; the equaliser follows beat and loudness. */
+.sm-pb.is-live .sm-pb-play {
+  box-shadow: 0 3px 0 var(--sm-accent-deep), 0 0 0 calc(var(--sm-beat, 0) * 7px) color-mix(in srgb, var(--sm-accent) 28%, transparent);
+}
+.sm-pb.is-live .sm-pb-eq i { animation: none; }
+.sm-pb.is-live .sm-pb-eq i:nth-child(1) { transform: scaleY(calc(0.25 + 0.75 * var(--sm-beat, 0))); }
+.sm-pb.is-live .sm-pb-eq i:nth-child(2) { transform: scaleY(calc(0.2 + 0.8 * var(--sm-energy, 0))); }
+.sm-pb.is-live .sm-pb-eq i:nth-child(3) { transform: scaleY(calc(0.2 + 0.45 * var(--sm-energy, 0) + 0.35 * var(--sm-beat, 0))); }
+
+/* Backgrounds breathe with loudness and nudge on the beat (scale/opacity only: no re-blur). */
+.sm-lyrics-bg.is-live {
+  scale: calc(1 + 0.035 * var(--sm-beat, 0));
+  opacity: calc(var(--sm-bg-intensity, 0.6) * (0.7 + 0.45 * var(--sm-energy, 0)));
+}
+.smania-bg.has-art.is-live {
+  transition: none;
+  scale: calc(1 + 0.025 * var(--sm-beat, 0));
+  opacity: calc(0.75 + 0.3 * var(--sm-energy, 0));
+}
+
+/* ---------- Album colour glow (shell/art-tint.ts) ---------- */
+/* Only the faint background glows use the cover colour; buttons, text and accents keep the theme. */
+@property --sm-art-tint { syntax: "<color>"; inherits: true; initial-value: #ff4fa3; }
+.sm-shell { transition: --sm-art-tint 1.2s ease; }
+.sm-shell.has-tint::before {
+  background:
+    radial-gradient(40% 50% at 12% 8%, color-mix(in srgb, var(--sm-art-tint) 17%, transparent), transparent 70%),
+    radial-gradient(45% 55% at 92% 96%, color-mix(in srgb, var(--sm-accent) 11%, transparent), transparent 70%);
+}
+.sm-shell.has-tint .sm-main:has(> .sm-lyrics-bg)::after {
+  background:
+    radial-gradient(35% 40% at 20% 30%, color-mix(in srgb, var(--sm-art-tint) 22%, transparent), transparent 70%),
+    radial-gradient(35% 40% at 80% 75%, color-mix(in srgb, var(--sm-accent) 13%, transparent), transparent 70%);
+}
+.sm-shell.has-tint .sm-player { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--sm-art-tint) 45%, transparent); }
+@media (prefers-reduced-motion: reduce) { .sm-shell { transition: none; } }

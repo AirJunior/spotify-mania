@@ -1,0 +1,156 @@
+// Shared shell components. One track list is used for every song listing
+// (search, album, artist, playlist, liked songs, queue, home), so track
+// selection and the gameplay launch work identically everywhere.
+
+import type { CatEntity, CatTrack } from "../integration/spicetify/catalog.ts";
+import type { PreviewPlayer } from "../preview/preview-player.ts";
+import { el } from "../ui/dom.ts";
+import type { Router } from "./router.ts";
+
+export interface ShellCtx {
+  router: Router;
+  /** The unified gameplay launch: song select on this list, focused on a track. */
+  playInMania(listName: string, tracks: CatTrack[], focusUri?: string, contextUri?: string): void;
+  listen(uri: string, contextUri?: string): void;
+  enqueue(uri: string): void;
+  /** Number of local charts for a track. */
+  chartCount(uri: string): number;
+  preview: PreviewPlayer | null;
+  toast(msg: string, error?: boolean): void;
+}
+
+export const fmt = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+export function art(url: string | null, cls: string, letter = "♪"): HTMLElement {
+  return url ? el("img", { className: cls, src: url, alt: "", loading: "lazy", draggable: "false" }) : el("span", { className: `${cls} is-sleeve`, "aria-hidden": "true" }, letter.slice(0, 1).toUpperCase());
+}
+
+export function status(text: string, retry?: () => void): HTMLElement {
+  const box = el("div", { className: "sm-status" }, el("p", null, text));
+  if (retry) {
+    const b = el("button", { type: "button", className: "smania-btn" }, "Try again");
+    b.addEventListener("click", retry);
+    box.append(b);
+  }
+  return box;
+}
+
+export function pageHead(o: { kicker: string; title: string; sub?: string; artUrl?: string | null; round?: boolean; actions?: HTMLElement[] }): HTMLElement {
+  return el(
+    "header",
+    { className: `sm-head${o.artUrl !== undefined ? " has-art" : ""}` },
+    o.artUrl !== undefined ? art(o.artUrl, `sm-head-art${o.round ? " is-round" : ""}`, o.title) : "",
+    el(
+      "div",
+      { className: "sm-head-text" },
+      el("div", { className: "smania-kicker" }, o.kicker),
+      el("h1", { className: "sm-head-title" }, o.title),
+      o.sub ? el("div", { className: "sm-head-sub" }, o.sub) : "",
+      o.actions?.length ? el("div", { className: "sm-head-actions" }, ...o.actions) : "",
+    ),
+  );
+}
+
+export function button(text: string, cls: string, onClick: () => void, title = ""): HTMLButtonElement {
+  const b = el("button", { type: "button", className: cls, title }, text);
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onClick();
+  });
+  return b;
+}
+
+/** A song listing. Row click selects; Play opens the gameplay flow for this list. */
+export function trackList(ctx: ShellCtx, tracks: CatTrack[], o: { listName: string; contextUri?: string; numbered?: boolean; showAlbum?: boolean }): HTMLElement {
+  if (!tracks.length) return status("No songs here.");
+  const list = el("div", { className: "sm-tracks", role: "list" });
+  const row = (t: CatTrack, i: number): HTMLElement => {
+    const charts = ctx.chartCount(t.uri);
+    const play = button("Play", "sm-row-play", () => ctx.playInMania(o.listName, tracks, t.uri, o.contextUri), "Play this song in Spotify Mania");
+    const listen = button("▶", "sm-row-icon", () => ctx.listen(t.uri, o.contextUri), "Listen in Spotify");
+    const queue = button("+", "sm-row-icon", () => ctx.enqueue(t.uri), "Add to queue");
+    if (!t.playable) [play, listen, queue].forEach((b) => ((b.disabled = true), (b.title = "Not available to play in your region")));
+    const artistLink = el("button", { type: "button", className: "sm-link" }, t.artists);
+    artistLink.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (t.artistUris[0]) ctx.router.go({ v: "artist", uri: t.artistUris[0] });
+    });
+    const albumLink = t.albumUri ? el("button", { type: "button", className: "sm-link" }, t.album) : el("span", null, t.album);
+    if (t.albumUri) {
+      albumLink.addEventListener("click", (e) => {
+        e.stopPropagation();
+        ctx.router.go({ v: "album", uri: t.albumUri! });
+      });
+    }
+    const row = el(
+      "div",
+      { className: `sm-track${t.playable ? "" : " is-unplayable"}`, role: "listitem", tabindex: "0", "data-uri": t.uri },
+      o.numbered ? el("span", { className: "sm-track-n" }, String(i + 1)) : art(t.artUrl, "sm-track-art", t.title),
+      el("span", { className: "sm-track-main" }, el("span", { className: "sm-track-title" }, t.title, el("span", { className: "smania-eq", "aria-label": "Previewing" }, el("i"), el("i"), el("i"))), el("span", { className: "sm-track-sub" }, artistLink)),
+      o.showAlbum === false ? el("span") : el("span", { className: "sm-track-album" }, albumLink),
+      el("span", { className: `sm-track-charts${charts ? " has" : ""}` }, charts ? `${charts} chart${charts === 1 ? "" : "s"}` : ""),
+      el("span", { className: "sm-track-time" }, t.durationMs ? fmt(t.durationMs) : ""),
+      el("span", { className: "sm-track-actions" }, queue, listen, play),
+    );
+    row.addEventListener("dblclick", () => t.playable && ctx.playInMania(o.listName, tracks, t.uri, o.contextUri));
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && t.playable) ctx.playInMania(o.listName, tracks, t.uri, o.contextUri);
+    });
+    if (ctx.preview && t.playable) {
+      row.addEventListener("pointerenter", () => ctx.preview!.hover(t.uri, row));
+      row.addEventListener("pointerleave", () => ctx.preview!.leave());
+      row.addEventListener("pointerdown", () => ctx.preview!.stop());
+    }
+    return row;
+  };
+  // Long lists (big playlists) build in batches as you scroll near the end,
+  // so opening a 5,000-song playlist doesn't create every row up front.
+  const FIRST = 150;
+  const BATCH = 300;
+  let built = 0;
+  const more = (n: number) => {
+    const end = Math.min(tracks.length, built + n);
+    for (; built < end; built++) list.append(row(tracks[built]!, built));
+  };
+  more(FIRST);
+  if (built >= tracks.length || typeof IntersectionObserver !== "function") {
+    more(tracks.length);
+    return list;
+  }
+  const sentinel = el("div", { className: "sm-tracks-more", "aria-hidden": "true" });
+  const io = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      more(BATCH);
+      if (built >= tracks.length) {
+        io.disconnect();
+        sentinel.hidden = true;
+      }
+    },
+    { rootMargin: "800px 0px" },
+  );
+  io.observe(sentinel);
+  return el("div", { className: "sm-tracks-wrap" }, list, sentinel);
+}
+
+/** Horizontal strip of albums / artists / playlists. */
+export function entityStrip(ctx: ShellCtx, title: string, items: CatEntity[]): HTMLElement | string {
+  if (!items.length) return "";
+  return el(
+    "section",
+    { className: "sm-strip" },
+    el("h2", { className: "smania-kicker" }, title),
+    el(
+      "div",
+      { className: "sm-strip-row" },
+      ...items.slice(0, 12).map((e) => {
+        const b = el("button", { type: "button", className: `sm-tile is-${e.kind}` }, art(e.artUrl, "sm-tile-art", e.name), el("span", { className: "sm-tile-name" }, e.name), el("span", { className: "sm-tile-sub" }, e.sub));
+        b.addEventListener("click", () => ctx.router.go({ v: e.kind, uri: e.uri } as Parameters<Router["go"]>[0]));
+        return b;
+      }),
+    ),
+  );
+}

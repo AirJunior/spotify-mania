@@ -1,0 +1,136 @@
+# Spotify Mania chart format (version 2)
+
+Charts are JSON files, conventionally named `*.smchart.json`. Version 1 files
+are still read and upgraded automatically. Unknown extra fields are kept, so the
+format can grow without breaking older files.
+
+```json
+{
+  "format": "spotify-mania-chart",
+  "version": 2,
+  "id": "my-song-normal-1k2j3h",
+  "meta": {
+    "trackId": "spotify:track:66KFTUgLPCEIlaqT3xUTEp",
+    "title": "Song title",
+    "artist": "Artist",
+    "album": "Album (optional)",
+    "durationMs": 160000,
+    "difficulty": "Normal",
+    "level": 4.2,
+    "creator": "you",
+    "source": "editor",
+    "generated": false,
+    "tags": ["optional"],
+    "createdAt": "2026-11-26T18:00:00.000Z",
+    "updatedAt": "2026-11-26T18:00:00.000Z"
+  },
+  "timing": { "offsetMs": 0, "bpm": [{ "t": 0, "bpm": 147 }] },
+  "notes": [
+    { "t": 1000, "lane": 0, "type": "tap" },
+    { "t": 1500, "lane": 2, "end": 2250, "type": "hold" }
+  ],
+  "events": [{ "t": 30000, "type": "section", "value": "chorus" }]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Chart identifier, unique in your library (required). |
+| `meta.trackId` | Song identifier: `spotify:track:…`, `file:<fingerprint>` (local audio), `synthetic:…`, or `null`. Charts with the same `trackId` are difficulties of one song. |
+| `meta.difficulty` | Name; the standard set is Beginner, Easy, Normal, Hard, Expert. Other names are allowed. |
+| `meta.level` | Difficulty rating, roughly 1–10 (0–20 accepted). |
+| `meta.source` | `builtin`, `editor`, `import`, `user`, `audio-file`, `spotify-analysis` or `synthetic`. |
+| `meta.generated` | `true` when the automatic generator placed the notes. Generated charts also carry `meta.generator` (name, version, parameters, analysis summary). |
+| `meta.audio` | For `audio-file` charts: the file's name, size and duration. Only this fingerprint is stored, never the audio. |
+| `timing.offsetMs` | Added to every note time (chart-level sync correction). |
+| `timing.bpm` | Tempo points `{ t, bpm }`. Informative: used for the in-game beat pulse when the tempo is reliable. There is no chart editor. |
+| `notes[].t` | Start time in ms from song start (≥ 0). |
+| `notes[].lane` | 0–3, left to right (D F J K by default). |
+| `notes[].end` | Present means a hold note; the end must be ≥ 20 ms after `t`. |
+| `notes[].type` | Optional `tap` / `hold`; must agree with `end`. |
+| `events` | Optional timed markers `{ t, type, value? }`, ignored by gameplay for now. |
+
+## Validation
+
+Imports are rejected, with a list of problems, for:
+- corrupt JSON, the wrong `format`, or an unsupported `version`;
+- missing `id`, title, artist, difficulty or duration;
+- negative times, lanes outside 0–3, hold ends not after their start, or holds shorter than 20 ms;
+- a `type` that doesn't match the note;
+- duplicate notes, or notes that start inside a hold (or overlap the previous note) in the same lane;
+- notes after `durationMs`, or malformed `bpm` or `events`.
+
+Out-of-order notes are sorted, with a warning. Other warnings (no notes, more
+than 25 notes per second, holds under 60 ms) never block play.
+
+## Automatic generation (v2): how it works and its limits
+
+The inputs are a local audio file you choose (`audio-file`) or Spotify's own
+audio-analysis metadata for a track (`spotify-analysis`). Spotify's protected
+audio is never read, captured or downloaded.
+
+**Analysis** (`src/analysis/rhythm.ts`, `dsp.ts`). These algorithms are ported
+from librosa (ISC licence) to TypeScript; there are no runtime dependencies.
+- Log-power mel spectrogram (2048/512, 96 bands) and median-filter
+  harmonic/percussive separation (Fitzgerald 2010).
+- Superflux onset strength on the full, percussive, harmonic and
+  low/mid/high-band signals, with librosa's peak picking and a latency
+  correction (onset error about 4 ms on synthetic tests).
+- Tempo from a tempogram with a log-normal prior. The metrical level (half or
+  double, 3:2) is chosen by beat alignment, a backbeat measure (bass and snare
+  alternating) and bass-aware off-beat evidence.
+- The Ellis (2007) dynamic-programming beat tracker, following a local tempo
+  curve when the tempo changes.
+- Bar phase (4/4 assumed), straight-versus-triplet subdivision per beat, an
+  energy curve, and phrase boundaries from a beat-synchronous novelty curve
+  (Foote 2000).
+
+**Generation** (`src/analysis/generator/`) is deterministic, with an optional seed.
+1. *Rhythm selection.* Metrical grid slots are scored by salience: onset
+   strength, percussiveness, local contrast and metrical weight. Per phrase,
+   the strongest slots are kept up to a density that follows the phrase's
+   intensity, with minimum gaps and a cap on fast-run length. Bars are nudged
+   toward the phrase's most common rhythm, so rhythmic motifs repeat.
+2. *Holds* go on new tonal events whose energy actually sustains, released on
+   the grid. *Chords* go on strong on-beat bass or percussive accents in loud
+   phrases, with a per-phrase budget and spacing (Easy: phrase starts only;
+   Beginner: none).
+3. *Lanes.* Evenly spaced fast runs become patterns: stairs, rolls, trills,
+   zigzags, hand alternation, and jumptrills on Expert. The run's pitch trend
+   sets the direction. A recurring rhythm reuses its pattern within a phrase
+   and is mirrored in later phrases. Slower notes follow the register of the
+   harmonic content. Chords use readable shapes.
+4. *Quality control.* Fixes blocked or overlapping holds, too-fast same-lane
+   repeats, three-in-a-row lanes, one-hand fast trills, density spikes, too
+   many chords, long gaps in active music, and lane imbalance (by mirroring
+   whole phrases). It prefers moving notes to deleting them. Every fix is
+   counted in `meta.generator.params.qc`.
+
+Difficulty changes several things together: grid depth (Beginner beats, Easy
+eighths, Normal and up sixteenths or triplets), density, minimum gaps, run
+length, pattern vocabulary, chord rate and size, and hold length.
+
+**Inspecting a chart.** Charts screen → *Inspect* shows the notes against the
+detected onsets, downbeats and phrase boundaries, plus the pattern families,
+motif repeats, seed and QC fixes. Generated charts store these markers in `events`.
+
+**What the automated tests do and don't show.** On synthetic music they verify
+tempo (7 of 8 styles exact; a slow ballad reads at double tempo), onset timing,
+triplet detection, following a tempo change, chart validity, playability,
+lane balance, notes on detected rhythm, difficulty progression,
+reproducibility, and holds only on sustained sounds. They cannot judge whether
+a chart is fun or musical; that needs playing real songs.
+
+**Known limitations**
+- Slow songs with eighth-note hi-hats may be read at double tempo, which charts
+  fine but is busier. Free-tempo or rubato music and abrupt tempo changes can still drift.
+- 4/4 is assumed for bar positions on local files. Spotify's analysis provides real bars.
+- The "register" used for lane direction is the centre of the harmonic
+  content, not pitch tracking. Instruments aren't identified. Phrases are
+  texture and energy changes, not labelled sections.
+- Dense mixes give more onsets than a human mapper would use. Salience
+  ranking reduces this but doesn't eliminate it.
+- No machine-learning models are used. Model-based mappers (ManiaMapper,
+  Mapperatorinator) need Python and PyTorch plus model weights, which can't
+  run inside Spotify. ManiaMapper's pattern-class and refinement ideas informed
+  this design.

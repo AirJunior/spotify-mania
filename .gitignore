@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# Copied from the local Spicetify install by scripts/sync-types.mjs
+types/spicetify.d.ts

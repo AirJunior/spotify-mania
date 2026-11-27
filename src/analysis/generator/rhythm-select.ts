@@ -1,0 +1,247 @@
+// Stage 1–3: metrical grid → musical salience → note selection, holds, chords.
+// Decides WHEN notes happen (and how big/long), not which lanes.
+
+import type { Onset, RhythmAnalysis } from "../rhythm.ts";
+import { energyAt } from "../rhythm.ts";
+import type { Profile } from "./profiles.ts";
+
+export interface Slot {
+  t: number;
+  beat: number;
+  /** 0 beat, 1 eighth / triplet, 2 sixteenth. */
+  level: 0 | 1 | 2;
+  /** Metrical weight: downbeat 1 … sixteenth 0.25. */
+  metric: number;
+  /** Position key within the bar, for motif comparison. */
+  barPos: string;
+  bar: number;
+  segment: number;
+  onset: Onset | null;
+  /** Musical importance 0–1 (onset strength, percussiveness, contrast, metre). */
+  sal: number;
+  beatLen: number;
+}
+
+export interface NoteEvent {
+  t: number;
+  sal: number;
+  slot: Slot;
+  /** 1 = single note, 2–3 = chord size. */
+  size: number;
+  holdEnd?: number;
+  phraseStart: boolean;
+}
+
+export interface Segmenting {
+  segments: { start: number; end: number; intensity: number }[];
+  segmentOf: (t: number) => number;
+}
+
+export function segmenting(a: RhythmAnalysis): Segmenting {
+  let segments = a.segments?.length ? a.segments : null;
+  if (!segments) {
+    // Fallback: 8-second spans with intensity from energy.
+    segments = [];
+    for (let s = 0; s < a.durationMs; s += 8000) {
+      let e = 0;
+      let c = 0;
+      for (let t = s; t < Math.min(a.durationMs, s + 8000); t += 200) (e += energyAt(a, t)), c++;
+      segments.push({ start: s, end: Math.min(a.durationMs, s + 8000), intensity: c ? e / c : 0.5 });
+    }
+  }
+  const segs = segments;
+  return {
+    segments: segs,
+    segmentOf: (t) => {
+      for (let i = segs.length - 1; i >= 0; i--) if (t >= segs[i]!.start) return i;
+      return 0;
+    },
+  };
+}
+
+/** Builds the metrical grid and scores each slot. */
+export function buildSlots(a: RhythmAnalysis, seg: Segmenting): { slots: Slot[]; gridded: boolean; beatMs: number } {
+  const beatMs = a.bpm ? 60000 / a.bpm : 500;
+  const usable = a.beats.length >= 8 && a.bpm !== null;
+  const slots: Slot[] = [];
+  if (!usable) {
+    // No trustworthy beat grid: onsets become slots, levelled by strength.
+    for (const o of a.onsets) {
+      const level: 0 | 1 | 2 = o.strength > 0.6 ? 0 : o.strength > 0.35 ? 1 : 2;
+      const metric = [0.7, 0.45, 0.25][level]!;
+      slots.push({ t: Math.round(o.t), beat: 0, level, metric, barPos: "", bar: Math.floor(o.t / (beatMs * 4)), segment: seg.segmentOf(o.t), onset: o, sal: 0.55 * o.strength + 0.2 * (o.perc ?? 0.5) + 0.25 * metric, beatLen: beatMs });
+    }
+    return { slots, gridded: false, beatMs };
+  }
+  const beats = a.beats;
+  const down = new Set(a.downbeats ?? []);
+  const firstDown = a.downbeats?.[0] ?? 0;
+  for (let i = 0; i < beats.length; i++) {
+    const b = beats[i]!;
+    const len = (beats[i + 1] ?? b + (b - (beats[i - 1] ?? b - beatMs))) - b;
+    const beatInBar = (((i - firstDown) % 4) + 4) % 4;
+    const bar = Math.floor((i - firstDown) / 4);
+    const positions: [number, 0 | 1 | 2][] = a.triplet?.[i]
+      ? [[0, 0], [1 / 3, 1], [2 / 3, 1]]
+      : [[0, 0], [0.25, 2], [0.5, 1], [0.75, 2]];
+    for (const [frac, level] of positions) {
+      const metric = level === 0 ? (down.has(i) ? 1 : beatInBar === 2 ? 0.8 : 0.7) : level === 1 ? 0.45 : 0.25;
+      const t = Math.round(b + len * frac);
+      slots.push({ t, beat: i, level, metric, barPos: `${beatInBar}:${Math.round(frac * 12)}`, bar, segment: seg.segmentOf(t), onset: null, sal: 0, beatLen: len });
+    }
+  }
+  // Attach each onset to its nearest slot (within tolerance); keep the strongest.
+  let j = 0;
+  for (const o of a.onsets) {
+    while (j < slots.length - 1 && slots[j + 1]!.t <= o.t) j++;
+    const cands = [slots[j], slots[j + 1]].filter(Boolean) as Slot[];
+    let best: Slot | null = null;
+    for (const s of cands) {
+      const tol = Math.min(70, s.beatLen * (s.level === 2 ? 0.1 : 0.16));
+      if (Math.abs(s.t - o.t) <= tol && (!best || Math.abs(s.t - o.t) < Math.abs(best.t - o.t))) best = s;
+    }
+    if (best && (!best.onset || best.onset.strength < o.strength)) best.onset = o;
+  }
+  // Salience: onset strength, percussiveness, local contrast, metre.
+  for (let k = 0; k < slots.length; k++) {
+    const s = slots[k]!;
+    if (!s.onset) {
+      // Unsounded beats can serve as gentle anchors when the music is active.
+      s.sal = s.level === 0 ? 0.12 * s.metric * energyAt(a, s.t) : 0;
+      continue;
+    }
+    let localMax = 0;
+    for (let q = k - 4; q <= k + 4; q++) localMax = Math.max(localMax, slots[q]?.onset?.strength ?? 0);
+    const contrast = localMax > 0 ? s.onset.strength / localMax : 1;
+    s.sal = Math.min(1, 0.42 * s.onset.strength + 0.18 * (s.onset.perc ?? 0.5) + 0.15 * contrast + 0.25 * s.metric);
+  }
+  return { slots, gridded: true, beatMs };
+}
+
+/**
+ * Picks notes per phrase: strongest slots up to a density that follows the
+ * phrase's intensity, with spacing limits, then nudges bars toward the
+ * phrase's common rhythm so motifs repeat, and caps fast runs.
+ */
+export function selectNotes(slots: Slot[], seg: Segmenting, p: Profile, densityScale = 1): Slot[] {
+  const chosen: Slot[] = [];
+  const bySeg = new Map<number, Slot[]>();
+  for (const s of slots) if (s.level <= p.maxLevel && s.sal >= p.salienceFloor) (bySeg.get(s.segment) ?? bySeg.set(s.segment, []).get(s.segment)!).push(s);
+  for (const [si, cands] of bySeg) {
+    const sg = seg.segments[si]!;
+    const secs = Math.max(0.5, (sg.end - sg.start) / 1000);
+    const target = Math.max(1, Math.round(p.nps * densityScale * secs * (0.3 + 0.85 * sg.intensity)));
+    const ranked = [...cands].sort((a, b) => b.sal - a.sal || a.t - b.t);
+    const pick: Slot[] = [];
+    const ok = (s: Slot) => pick.every((x) => Math.abs(x.t - s.t) >= p.minGapMs);
+    for (const s of ranked) {
+      if (pick.length >= target) break;
+      if (ok(s)) pick.push(s);
+    }
+    // Motif consistency: positions used in at least half the bars become the
+    // phrase's rhythm; rare weak positions are dropped, common ones filled in.
+    const bars = new Set(cands.map((s) => s.bar));
+    if (bars.size >= 2) {
+      const freq = new Map<string, number>();
+      for (const s of pick) freq.set(s.barPos, (freq.get(s.barPos) ?? 0) + 1);
+      const median = [...pick].map((s) => s.sal).sort((a, b) => a - b)[pick.length >> 1] ?? 0;
+      for (let i = pick.length - 1; i >= 0; i--) {
+        const s = pick[i]!;
+        if ((freq.get(s.barPos) ?? 0) / bars.size < 0.25 && s.sal < median && s.level > 0) pick.splice(i, 1);
+      }
+      const budget = Math.round(target * 1.15);
+      for (const s of cands) {
+        if (pick.length >= budget) break;
+        if (pick.includes(s) || (freq.get(s.barPos) ?? 0) / bars.size < 0.5) continue;
+        if (s.onset && s.sal >= p.salienceFloor * 1.5 && ok(s)) pick.push(s);
+      }
+    }
+    chosen.push(...pick);
+  }
+  chosen.sort((a, b) => a.t - b.t);
+  return capRuns(chosen, p);
+}
+
+/** Limits runs of notes at sixteenth-or-faster spacing to p.maxRun by thinning the weakest. */
+function capRuns(notes: Slot[], p: Profile): Slot[] {
+  const out = [...notes];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    let start = 0;
+    for (let i = 1; i <= out.length; i++) {
+      const fast = i < out.length && out[i]!.t - out[i - 1]!.t <= out[i]!.beatLen * 0.27;
+      if (fast) continue;
+      if (i - start > p.maxRun) {
+        let weakest = start + 1;
+        for (let k = start + 1; k < i - 1; k++) if (out[k]!.sal < out[weakest]!.sal) weakest = k;
+        out.splice(weakest, 1);
+        changed = true;
+        break;
+      }
+      start = i;
+    }
+  }
+  return out;
+}
+
+/** Marks holds on sustained, mostly harmonic events and chords on strong accents. */
+export function shapeEvents(notes: Slot[], seg: Segmenting, p: Profile, rand: () => number): NoteEvent[] {
+  const events: NoteEvent[] = notes.map((s, i) => ({
+    t: s.t,
+    sal: s.sal,
+    slot: s,
+    size: 1,
+    phraseStart: i === 0 || notes[i - 1]!.segment !== s.segment,
+  }));
+  const segCount = new Map<number, number>();
+  for (const e of events) segCount.set(e.slot.segment, (segCount.get(e.slot.segment) ?? 0) + 1);
+
+  // Holds: sustain from the analysis, room before the next note, budget per phrase.
+  const holdBudget = new Map<number, number>();
+  const holdCands = events
+    .map((e, i) => ({ e, i, next: events[i + 1]?.t ?? Infinity }))
+    .filter(({ e, next }) => (e.slot.onset?.sustain ?? 0) >= p.minHoldMs && next - e.t >= p.minHoldMs + e.slot.beatLen / 4)
+    .sort((x, y) => (y.e.slot.onset!.sustain! * y.e.sal) - (x.e.slot.onset!.sustain! * x.e.sal));
+  for (const { e, next } of holdCands) {
+    const seg = e.slot.segment;
+    const used = holdBudget.get(seg) ?? 0;
+    if (used >= Math.max(1, Math.round(p.holdRate * (segCount.get(seg) ?? 0)))) continue;
+    const gap = Math.max(e.slot.beatLen / 4, 120);
+    const end = Math.round(Math.min(e.t + e.slot.onset!.sustain!, next - gap));
+    // Snap the release to the grid (quarter-beat steps from the start).
+    const q = e.slot.beatLen / 4;
+    const snapped = Math.round(e.t + Math.floor((end - e.t) / q) * q);
+    if (snapped - e.t < p.minHoldMs) continue;
+    e.holdEnd = snapped;
+    holdBudget.set(seg, used + 1);
+  }
+
+  // Chords: strong on-beat accents with bass or percussive weight, in loud phrases.
+  if (p.maxChord > 1 && p.chordRate > 0) {
+    const chordBudget = new Map<number, number>();
+    const cands = events
+      .filter((e) => {
+        const o = e.slot.onset;
+        const intensity = seg.segments[e.slot.segment]?.intensity ?? 0.5;
+        if (!o || e.holdEnd !== undefined || e.slot.level > 0 || intensity < 0.45) return false;
+        if (p.chordsAtPhraseStartOnly && !(e.phraseStart && intensity > 0.7)) return false;
+        return e.sal >= 0.55 && (o.band === "low" || (o.perc ?? 0) > 0.6);
+      })
+      .sort((x, y) => Number(y.phraseStart) - Number(x.phraseStart) || y.sal - x.sal);
+    // Chords need breathing room: at most one per two beats (one per beat on Expert).
+    const chordGapMs = (p.maxChord === 3 ? 1 : 2) * (cands[0]?.slot.beatLen ?? 500) * 0.95;
+    const chordTimes: number[] = [];
+    for (const e of cands) {
+      if (chordTimes.some((t) => Math.abs(t - e.t) < chordGapMs)) continue;
+      const segId = e.slot.segment;
+      const used = chordBudget.get(segId) ?? 0;
+      if (used >= Math.max(e.phraseStart ? 1 : 0, Math.round(p.chordRate * (segCount.get(segId) ?? 0)))) continue;
+      const intensity = seg.segments[segId]?.intensity ?? 0.5;
+      e.size = p.maxChord === 3 && e.phraseStart && intensity > 0.85 && rand() < 0.6 ? 3 : 2;
+      chordBudget.set(segId, used + 1);
+      chordTimes.push(e.t);
+    }
+  }
+  return events;
+}
