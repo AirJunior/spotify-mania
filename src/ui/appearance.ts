@@ -54,6 +54,8 @@ export function playfieldConfig(s: Settings): PlayfieldConfig {
     judgementScale: s.judgementScale,
     judgementY: s.judgementY,
     comboY: s.comboY,
+    judgementX: s.judgementX,
+    comboX: s.comboX,
     beatPulse: s.beatPulse,
     laneColors: [c.lane1, c.lane2, c.lane3, c.lane4].map(rgb),
     accent: rgb(c.accent),

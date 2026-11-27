@@ -13,7 +13,7 @@ import { FrameLoop } from "../app/frame-loop.ts";
 import { KeyboardInput, keyLabel } from "../input/keyboard.ts";
 import { provideDiagnostics } from "../app/diagnostics.ts";
 import { positionAt, type PlaybackEvent, type PlaybackSource, type TrackInfo } from "../platform/playback.ts";
-import { PlayfieldRenderer } from "../render/playfield.ts";
+import { PlayfieldRenderer, SIDE_TEXT_ROOM } from "../render/playfield.ts";
 import { playfieldConfig } from "./appearance.ts";
 import type { Settings } from "../settings/settings.ts";
 import { el } from "./dom.ts";
@@ -54,6 +54,8 @@ export interface GameScreenOptions {
   onRetry: () => void;
   /** Mounts time-synced lyrics for the synced track into a host; returns a disposer. */
   mountLyrics?: (host: HTMLElement, source: PlaybackSource) => () => void;
+  /** Opens the Customization Studio (leaving the run). */
+  onStudio?: () => void;
   /** Saves settings changed from the pause menu (note speed, offsets, effects, lyrics). */
   onSettingsChange?: (patch: Partial<Settings>) => void;
 }
@@ -99,7 +101,8 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   const ovOptions = el("div", { className: "smania-pause-options", hidden: true });
   const overlayEl = el("div", { className: "smania-pause", hidden: true, role: "dialog", "aria-live": "polite" }, ovTitle, ovMsg, ovActions, ovOptions, ovHint);
   const stageWrap = el("div", { className: "smania-stage-wrap" }, stage, overlayEl);
-  stageWrap.style.setProperty("--pf-width", `${settings.laneWidth * 4 + 8}px`);
+  const sideRoom = Math.abs(settings.judgementX) > 0.25 || Math.abs(settings.comboX) > 0.25 ? SIDE_TEXT_ROOM * 2 : 0;
+  stageWrap.style.setProperty("--pf-width", `${settings.laneWidth * 4 + settings.laneGap * 3 + 8 + sideRoom}px`);
 
   const countRow = (label: string, dd: HTMLElement) => [el("dt", null, label), dd];
   const label = spotify ? `${chart.meta.generated ? "Generated" : chart.meta.source === "builtin" ? "Test chart" : "Chart"} · ${chart.meta.difficulty}${chart.meta.level ? ` · Lv ${chart.meta.level}` : ""}` : practice ? `Practice · ${rate}×` : chart.meta.difficulty;
@@ -469,7 +472,25 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     optRow("Visual offset", offset, offsetOut),
     optRow("Effects", fx),
     spotify && o.mountLyrics ? optRow("Lyrics", lyr) : "",
+    o.onStudio ? studioRow() : "",
   );
+  function studioRow(): HTMLElement {
+    const b = el("button", { type: "button", className: "smania-btn is-ghost smania-po-studio" }, "Customize in Studio");
+    const note = el("span", { className: "smania-po-note" }, "Ends this run");
+    let armed = false;
+    b.addEventListener("click", () => {
+      // A run can't continue behind the Studio, so ask once before leaving it.
+      if (!armed && game.session.score.judged > 0) {
+        armed = true;
+        b.textContent = "Leave run and open Studio";
+        return;
+      }
+      if (spotify && startedPlayback) void spotify.source.pause();
+      o.onStudio?.();
+    });
+    return el("div", { className: "smania-po-row is-wide" }, b, note);
+  }
+
   function syncOptions(): void {
     const v = volSource?.volume?.() ?? 1;
     vol.value = String(v);

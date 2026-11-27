@@ -67,6 +67,7 @@ interface Def {
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const px = (v: number) => `${Math.round(v)}px`;
 const mul = (v: number) => `${v.toFixed(2)}×`;
+const side = (v: number) => (Math.abs(v) < 0.05 ? "Centre" : v < 0 ? `Left ${Math.round(-v * 100)}%` : `Right ${Math.round(v * 100)}%`);
 
 /** Canvas width test: is a font family actually installed (not falling back)? */
 const fontCache = new Map<string, boolean>();
@@ -521,6 +522,8 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     sSlider("hud", "judgementScale", "Text size", "Size of judgement and combo text.", 0.05, mul),
     sSlider("hud", "judgementY", "Judgement position", "Height of the judgement text.", 0.01, pct),
     sSlider("hud", "comboY", "Combo position", "Height of the combo counter.", 0.01, pct),
+    sSlider("hud", "judgementX", "Judgement side", "Centre, or beside the playfield (left or right). The gameplay preview may be too narrow to show side text fully.", 0.05, side),
+    sSlider("hud", "comboX", "Combo side", "Centre, or beside the playfield (left or right).", 0.05, side),
     sTog("hud", "showScore", "Score", "Score in the side panel."),
     sTog("hud", "showAccuracy", "Accuracy", "Accuracy in the side panel."),
     sSeg("hud", "scoreSide", "Score panel side", "Which side of the playfield.", [["left", "Left"], ["right", "Right"]]),

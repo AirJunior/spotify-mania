@@ -53,6 +53,9 @@ export interface Settings {
   /** Judgement / combo text height in the playfield (0 = top, 1 = bottom). */
   judgementY: number;
   comboY: number;
+  /** Horizontal position: -1 left of the playfield, 0 centred, 1 right of it. */
+  judgementX: number;
+  comboX: number;
   /** Score panel placement beside the playfield. */
   scoreSide: "right" | "left";
   scoreAlign: "top" | "middle" | "bottom";
@@ -133,6 +136,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   judgementScale: 1,
   judgementY: 0.47,
   comboY: 0.34,
+  judgementX: 0,
+  comboX: 0,
   scoreSide: "right",
   scoreAlign: "bottom",
   beatPulse: true,
@@ -183,6 +188,8 @@ export const LIMITS = {
   hudScale: [0.7, 1.4],
   judgementY: [0.15, 0.85],
   comboY: [0.1, 0.85],
+  judgementX: [-1, 1],
+  comboX: [-1, 1],
   judgementScale: [0.6, 1.6],
   lyricsSize: [0.7, 1.6],
   lyricsBlur: [0, 120],
@@ -200,7 +207,7 @@ export const CATEGORIES: Record<string, (keyof Settings)[]> = {
   gameplay: ["scrollSpeed", "windows", "countdownMs", "practiceRate"],
   timing: ["audioOffsetMs", "visualOffsetMs"],
   playfield: ["laneGap", "hitLine", "playfieldX", "hudScale", "laneWidth", "heightRatio", "laneOpacity", "noteScale", "noteSkin", "holdStyle", "laneBackgrounds"],
-  effects: ["effects", "hitEffects", "particles", "glow", "showJudgement", "showOffset", "showCombo", "showScore", "showAccuracy", "judgementScale", "judgementY", "comboY", "scoreSide", "scoreAlign", "beatPulse"],
+  effects: ["effects", "hitEffects", "particles", "glow", "showJudgement", "showOffset", "showCombo", "showScore", "showAccuracy", "judgementScale", "judgementY", "comboY", "judgementX", "comboX", "scoreSide", "scoreAlign", "beatPulse"],
   appearance: ["bootScreen", "albumTint", "theme", "accent", "laneStyle", "backgroundIntensity", "uiScale"],
   controls: ["bindings"],
   music: ["hoverPreviews", "previewVolume", "showLyricsInGame"],
@@ -264,6 +271,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     judgementScale: clamp(r.judgementScale, LIMITS.judgementScale, d.judgementScale),
     judgementY: clamp(r.judgementY, LIMITS.judgementY, d.judgementY),
     comboY: clamp(r.comboY, LIMITS.comboY, d.comboY),
+    judgementX: clamp(r.judgementX, LIMITS.judgementX, d.judgementX),
+    comboX: clamp(r.comboX, LIMITS.comboX, d.comboX),
     scoreSide: oneOf(r.scoreSide, ["right", "left"] as const, d.scoreSide),
     scoreAlign: oneOf(r.scoreAlign, ["top", "middle", "bottom"] as const, d.scoreAlign),
     beatPulse: bool(r.beatPulse, d.beatPulse),

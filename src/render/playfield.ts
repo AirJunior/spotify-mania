@@ -56,6 +56,9 @@ export interface PlayfieldConfig {
   /** Judgement / combo text height (fraction of the playfield, 0 = top). */
   judgementY: number;
   comboY: number;
+  /** -1 beside the left edge … 0 centred … 1 beside the right edge. */
+  judgementX: number;
+  comboX: number;
   /** Pulse the judgement line on the chart's beat (when BPM is known). */
   beatPulse: boolean;
 }
@@ -89,6 +92,8 @@ export const DEFAULT_PLAYFIELD: Readonly<PlayfieldConfig> = Object.freeze({
   judgementScale: 1,
   judgementY: 0.47,
   comboY: 0.34,
+  judgementX: 0,
+  comboX: 0,
   beatPulse: true,
   showOffset: true,
 });
@@ -108,6 +113,10 @@ const COMBO_PULSE_MS = 130;
 const MAX_PARTICLES = 128;
 const SPARK_INTERVAL_MS = 55;
 const MAX_HEADS = 256;
+/** Distance from the playfield edge to the centre of side-placed text (px). */
+export const SIDE_TEXT_GAP = 110;
+/** Extra canvas width on each side so side-placed text fits. */
+export const SIDE_TEXT_ROOM = 230;
 
 export class PlayfieldRenderer {
   config: PlayfieldConfig;
@@ -753,6 +762,9 @@ export class PlayfieldRenderer {
   }
 
   private drawCombo(game: Game, perf: number): void {
+    // Centred text (the alignment set while drawing receptors is restored away before this).
+    this.ctx.textAlign = "center";
+    this.ctx.textBaseline = "middle";
     const c = this.config;
     const combo = game.session.score.combo;
     if (combo !== this.lastCombo) {
@@ -769,7 +781,7 @@ export class PlayfieldRenderer {
     if (!c.showCombo) return;
     const { ctx, x, y, w, h } = this;
     const motion = c.effects === "full" && !this.reduced;
-    const cx = x + w / 2;
+    const cx = x + w / 2 + this.sideOffset(c.comboX);
     const cy = y + h * c.comboY;
     const size = Math.round(Math.min(46, w * 0.13) * c.judgementScale);
     if (combo >= 2) {
@@ -809,6 +821,9 @@ export class PlayfieldRenderer {
   }
 
   private drawJudgement(perf: number): void {
+    // Centred text (the alignment set while drawing receptors is restored away before this).
+    this.ctx.textAlign = "center";
+    this.ctx.textBaseline = "middle";
     const c = this.config;
     if (!c.showJudgement) return;
     const j = this.lastJudgement;
@@ -819,7 +834,7 @@ export class PlayfieldRenderer {
     const { ctx, x, y, w, h } = this;
     const motion = c.effects === "full" && !this.reduced;
     const p = age / life;
-    const cx = x + w / 2;
+    const cx = x + w / 2 + this.sideOffset(c.judgementX);
     const cy = y + h * c.judgementY;
     let size = Math.min(24, w * 0.07) * c.judgementScale;
     // Each judgement moves differently: Perfect snaps in and tightens, Great
@@ -880,7 +895,15 @@ export class PlayfieldRenderer {
     ctx.globalAlpha = 1;
   }
 
+  /** Text centre offset for a -1…1 position: beyond the playfield edges at ±1. */
+  private sideOffset(pos: number): number {
+    return pos * (this.w / 2 + SIDE_TEXT_GAP * this.config.judgementScale);
+  }
+
   private drawCountdown(remaining: number): void {
+    // Centred text (the alignment set while drawing receptors is restored away before this).
+    this.ctx.textAlign = "center";
+    this.ctx.textBaseline = "middle";
     const n = Math.ceil(remaining / 1000);
     if (n <= 0 || remaining < 60) return;
     const { ctx, x, y, w, h } = this;

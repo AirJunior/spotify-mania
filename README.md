@@ -72,7 +72,7 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 - Judgements: Perfect / Great / Good / Miss<br>(±25 / 55 / 95 ms, adjustable)
 - Score out of 1,000,000, combo, accuracy, grades **SS → D**
 - Synced to Spotify's playback: pause either and both pause
-- Pause menu with volume, note speed, visual offset, effects, lyrics
+- Pause menu with volume, note speed, visual offset, effects, lyrics, and a shortcut to the Studio
 - Practice mode at 0.5×, 0.75×, 1× (no music)
 - Personal best per chart, with a **New best** cue
 
@@ -272,7 +272,7 @@ Switching to another window pauses the game and releases held keys. <kbd>Esc</kb
 | **Interface** | Corner rounding, density, borders, shadows, navigation style and icons, artwork shape, panel opacity, artwork blur, motion (Full / Calm / None), startup screen (Full / Quick / Off), album colour glow |
 | **Backgrounds** | Theme, colour, gradient, **your own image** (stays on your computer), album art, or animated (aurora, grid, stars), with blur, dim, particles, parallax and music reaction |
 | **Playfield** | Note skin, lane width and spacing, playfield height and position, hit-line position, note size, lane opacity, hold style, lane tint |
-| **Effects & HUD** | Effects level, hit effects, particles, glow, beat pulse, judgement / combo / timing text and positions, score panel side, height and size |
+| **Effects & HUD** | Effects level, hit effects, particles, glow, beat pulse, judgement / combo / timing text and positions (centred or beside the playfield), score panel side, height and size |
 | **Lyrics** | Mode, size, typeface, alignment, spacing, highlight colour, backdrop blur / darkness / strength, scrolling, sources |
 
 **Per-screen layers:** menus, song select, gameplay, results and the startup screen use the global look until you override individual properties for that screen. Every changed setting is marked and can be reset on its own, by area or by screen.

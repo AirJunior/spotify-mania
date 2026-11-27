@@ -10,7 +10,7 @@ import { BUILTIN_THEMES, TOKEN_IDS, sanitizeLook, sanitizeToken, themeLook, type
 export const GAMEPLAY_KEYS = [
   "noteSkin", "laneWidth", "laneGap", "heightRatio", "hitLine", "playfieldX", "laneOpacity", "noteScale", "holdStyle",
   "laneBackgrounds", "effects", "hitEffects", "particles", "glow", "showJudgement", "showOffset", "showCombo", "showScore",
-  "showAccuracy", "judgementScale", "judgementY", "comboY", "scoreSide", "scoreAlign", "hudScale", "beatPulse",
+  "showAccuracy", "judgementScale", "judgementY", "comboY", "judgementX", "comboX", "scoreSide", "scoreAlign", "hudScale", "beatPulse",
 ] as const satisfies readonly (keyof Settings)[];
 export type GameplayConfig = Partial<Pick<Settings, (typeof GAMEPLAY_KEYS)[number]>>;
 

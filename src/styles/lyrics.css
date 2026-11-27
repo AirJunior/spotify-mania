@@ -215,3 +215,6 @@
 /* Cinema: the side panel floats, so the lyrics take the only (full-width) column. */
 .sm-ly.is-cinema { grid-template-columns: minmax(0, 1fr); }
 .sm-ly.is-cinema .sm-ly-main { grid-column: 1; }
+.smania-po-row.is-wide { grid-template-columns: auto 1fr; margin-top: 4px; }
+.smania-po-note { font-size: 11px; color: var(--sm-muted); }
+.smania-po-studio { font-size: 13px; padding: 7px 12px 6px; }

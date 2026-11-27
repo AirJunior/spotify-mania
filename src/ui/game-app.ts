@@ -154,6 +154,7 @@ export function mountGameApp(root: HTMLElement, opts: GameAppOptions = {}): Game
             ...(track && source ? { spotify: { source, track } } : {}),
             onFinish: (r) => ctx.go.results(r),
             onQuit: () => ctx.go.select(),
+            onStudio: () => ctx.go.studio(),
             onRetry: () => ctx.play(chart, practice, track, external),
             ...(opts.lyrics ? { mountLyrics: opts.lyrics } : {}),
             onSettingsChange: (patch) => ctx.setSettings(sanitizeSettings({ ...ctx.settings, ...patch })),
