@@ -146,7 +146,7 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 
 ## ♪ Installation
 
-Windows guide. spotify!mania has been developed and run on one **Windows 11** PC with **Spotify 1.2.92** (from spotify.com) and **Spicetify 2.46.7**. Other versions, other PCs, macOS and Linux haven't been tested. There are no prebuilt releases: you build it from source. A longer step-by-step version is in **[docs/INSTALL.md](docs/INSTALL.md)**.
+Windows guide. spotify!mania has been developed and run on one **Windows 11** PC with **Spotify 1.2.92** (from spotify.com) and **Spicetify 2.46.7**. Other versions, other PCs, macOS and Linux haven't been tested. If the [Releases page](https://github.com/AirJunior/spotify-mania/releases) has a `spotify-mania-<version>.zip`, you can skip Node and building: see [docs/INSTALL.md → Install from a release zip](docs/INSTALL.md#install-from-a-release-zip). Otherwise you build it from source as below. A longer step-by-step version is in **[docs/INSTALL.md](docs/INSTALL.md)**.
 
 ### Requirements
 

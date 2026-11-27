@@ -13,7 +13,8 @@
     "typecheck": "node scripts/sync-types.mjs && tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm run build && npm test",
-    "install-app": "node scripts/install.mjs"
+    "install-app": "node scripts/install.mjs",
+    "package": "npm run build && node scripts/package.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

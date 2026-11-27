@@ -80,6 +80,19 @@ If there is no Spicetify update yet, Spicetify's developers are usually still
 adding support for the new Spotify version. Wait a few days, or stay on your
 current Spotify version.
 
+## Install from a release zip
+
+If the [Releases page](https://github.com/AirJunior/spotify-mania/releases) has a `spotify-mania-<version>.zip`, you don't need Node.js or a build. Install Spicetify first (section 2), then:
+
+1. Unzip it. It contains `CustomApps/spotify-mania`, `Themes/SpotifyMania` and `INSTALL.txt`.
+2. Find Spicetify's folder with `spicetify path userdata` (usually `%APPDATA%\spicetify`).
+3. Copy `CustomApps\spotify-mania` into its `CustomApps` folder and `Themes\SpotifyMania` into its `Themes` folder.
+4. Continue with sections 5 and 6 below (configure once, then `spicetify apply`).
+
+To update, replace both folders with the new zip's and run `spicetify apply`.
+
+Maintainers: `npm run package` builds and writes `release/spotify-mania-<version>.zip` (the version comes from `package.json`).
+
 ## 4. Build and install the app
 
 1. Put the spotify!mania folder somewhere permanent, for example `D:\spotify!mania`.

@@ -1,0 +1,8 @@
+{
+  "name": "spotify!mania",
+  "description": "A four-lane rhythm game and full Spotify client inside Spotify: play charts in sync with any song, with personal bests, star ratings, lyrics and a Customization Studio. Custom app + theme: install by following the README.",
+  "preview": "docs/assets/screenshots/local-charts.png",
+  "readme": "README.md",
+  "authors": [{ "name": "AirJunior", "url": "https://github.com/AirJunior" }],
+  "tags": ["game", "rhythm game", "lyrics", "customization"]
+}
