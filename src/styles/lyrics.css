@@ -218,3 +218,121 @@
 .smania-po-row.is-wide { grid-template-columns: auto 1fr; margin-top: 4px; }
 .smania-po-note { font-size: 11px; color: var(--sm-muted); }
 .smania-po-studio { font-size: 13px; padding: 7px 12px 6px; }
+
+/* In-game lyrics (compact, beside the playfield): the same effects as the lyrics page.
+   The line box hugs its text so the sweep starts at the first letter, not the empty side. */
+.smania-hud-lyrics .sm-lyrics.is-compact { --ly-hl-c: var(--ly-hl, var(--sm-accent)); justify-items: end; }
+.smania-hud-lyrics .sm-lyrics.is-compact .sm-lyric { width: fit-content; max-width: 100%; }
+.smania-hud-lyrics .sm-lyrics.is-compact .sm-lyric.is-now {
+  font: 800 clamp(20px, 2.4vw, 30px)/1.16 var(--sm-display);
+  color: color-mix(in srgb, var(--sm-text) 46%, transparent);
+  transition: color 200ms ease;
+}
+.smania-hud-lyrics .sm-lyrics.is-compact .sm-lyric.is-next { font: 700 15px/1.3 var(--sm-ui); color: color-mix(in srgb, var(--sm-text) 38%, transparent); }
+/* Line-synced: the line fills left to right with the highlight colour. */
+.smania-hud-lyrics .sm-lyrics.is-compact:is([data-mode="karaoke"], [data-mode="beat"], [data-mode="cinema"]) .sm-lyric.is-now:not(:has(.sm-w, .sm-dots)) {
+  background: linear-gradient(90deg, var(--ly-hl-c) var(--p, 0%), color-mix(in srgb, var(--sm-text) 46%, transparent) var(--p, 0%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--ly-hl-c) 40%, transparent)) drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
+}
+.smania-hud-lyrics .sm-lyrics.is-compact[data-mode="classic"] .sm-lyric.is-now { color: var(--ly-hl-c); text-shadow: 0 0 16px color-mix(in srgb, var(--ly-hl-c) 45%, transparent), 0 2px 0 rgba(0, 0, 0, 0.45); }
+.smania-hud-lyrics .sm-lyrics.is-compact[data-mode="minimal"] .sm-lyric.is-now { color: var(--sm-text); }
+/* Word-synced: words light up (with a small hop); the current word fills. */
+.smania-hud-lyrics .sm-lyrics.is-compact .is-now .sm-w { color: color-mix(in srgb, var(--sm-text) 46%, transparent); }
+.smania-hud-lyrics .sm-lyrics.is-compact .is-now .sm-w.is-lit { color: var(--ly-hl-c); text-shadow: 0 0 14px color-mix(in srgb, var(--ly-hl-c) 50%, transparent), 0 2px 0 rgba(0, 0, 0, 0.4); }
+.smania-hud-lyrics .sm-lyrics.is-compact .is-now .sm-w.is-cur {
+  background: linear-gradient(90deg, var(--ly-hl-c) var(--w, 0%), color-mix(in srgb, var(--sm-text) 46%, transparent) var(--w, 0%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.smania-hud-lyrics .sm-lyrics.is-compact[data-mode="classic"] .is-now .sm-w { color: var(--ly-hl-c); background: none; -webkit-background-clip: border-box; background-clip: border-box; }
+.smania-hud-lyrics .sm-lyrics.is-compact .is-now .sm-dots i { background: var(--ly-hl-c); }
+@media (prefers-reduced-motion: reduce) {
+  .smania-hud-lyrics .sm-lyrics.is-compact .sm-w { animation: none !important; }
+}
+
+/* ---------- Pause menu (themed card over the whole game screen) ---------- */
+.smania-game > .smania-pause {
+  z-index: 20;
+  place-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(120% 90% at 50% 40%, color-mix(in srgb, var(--sm-accent) 10%, transparent), transparent 60%),
+    color-mix(in srgb, var(--sm-bg) 78%, transparent);
+  backdrop-filter: blur(10px) saturate(1.1);
+  animation: sm-pause-in 200ms var(--sm-ease, ease-out) both;
+}
+@keyframes sm-pause-in { from { opacity: 0; } }
+.smania-pause-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 280px);
+  gap: 28px;
+  max-width: min(720px, 100%);
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  padding: 28px 30px 24px;
+  text-align: left;
+  border-radius: 14px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--sm-surface-2) 92%, transparent), color-mix(in srgb, var(--sm-surface) 96%, transparent));
+  border: 1px solid color-mix(in srgb, var(--sm-text) 10%, transparent);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  animation: sm-pause-card 280ms var(--sm-snap, ease-out) both;
+}
+.smania-pause-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  border-radius: 14px 14px 0 0;
+  background: linear-gradient(90deg, var(--sm-accent), var(--sm-accent-2));
+}
+@keyframes sm-pause-card { from { opacity: 0; transform: translateY(14px) scale(0.97); } }
+.smania-pause.has-options .smania-pause-card { grid-template-columns: minmax(0, 250px) minmax(0, 330px); }
+.smania-pause-main { display: grid; align-content: start; gap: 12px; }
+.smania-pause-lanes { display: flex; gap: 5px; margin-bottom: 2px; }
+.smania-pause-lanes i { width: 22px; height: 5px; border-radius: 3px; background: var(--sm-accent); opacity: 0.9; animation: sm-pause-lane 1.6s ease-in-out infinite; }
+.smania-pause-lanes i:nth-child(2) { background: var(--sm-accent-2); animation-delay: 0.12s; }
+.smania-pause-lanes i:nth-child(3) { background: var(--sm-accent-2); animation-delay: 0.24s; }
+.smania-pause-lanes i:nth-child(4) { animation-delay: 0.36s; }
+@keyframes sm-pause-lane { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.smania-pause-kicker { font: 700 11px/1.3 var(--sm-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--sm-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smania-game > .smania-pause .smania-pause-title {
+  font: 800 clamp(36px, 4.4vw, 52px)/0.95 var(--sm-display);
+  letter-spacing: -0.02em;
+  background: linear-gradient(90deg, var(--sm-text), var(--sm-accent));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.5));
+}
+.smania-game > .smania-pause .smania-pause-msg { max-width: none; }
+.smania-game > .smania-pause .smania-pause-actions { min-width: 0; gap: 8px; margin-top: 6px; }
+.smania-pause-actions .smania-btn { position: relative; width: 100%; text-align: left; padding: 13px 16px 11px 18px; font-size: 16px; transition: transform 120ms var(--sm-ease, ease), border-color 120ms ease, background 120ms ease; }
+.smania-pause-actions .smania-btn::after { content: "›"; position: absolute; right: 14px; top: 50%; translate: 0 -52%; font-size: 20px; opacity: 0.4; transition: translate 120ms ease, opacity 120ms ease; }
+.smania-pause-actions .smania-btn:is(:hover, :focus-visible) { transform: translateX(4px); border-color: color-mix(in srgb, var(--sm-accent) 60%, transparent); }
+.smania-pause-actions .smania-btn:is(:hover, :focus-visible)::after { opacity: 1; translate: 3px -52%; }
+.smania-game > .smania-pause .smania-pause-hint { margin-top: 2px; font: 600 11px/1 var(--sm-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--sm-muted); }
+.smania-game > .smania-pause .smania-pause-options {
+  width: auto;
+  margin: 0;
+  padding: 16px 18px;
+  gap: 12px;
+  align-content: start;
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--sm-bg) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sm-text) 7%, transparent);
+}
+.smania-game > .smania-pause .smania-po-row { grid-template-columns: 92px minmax(0, 1fr) 50px; }
+.smania-game > .smania-pause .smania-po-row.is-wide { grid-template-columns: auto 1fr; padding-top: 10px; border-top: 1px solid var(--sm-line); }
+@media (max-width: 760px) {
+  .smania-pause.has-options .smania-pause-card { grid-template-columns: minmax(0, 330px); gap: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .smania-game > .smania-pause, .smania-pause-card, .smania-pause-lanes i { animation: none; }
+}

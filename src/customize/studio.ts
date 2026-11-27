@@ -14,6 +14,7 @@ import type { AppContext } from "../ui/app/context.ts";
 import { el } from "../ui/dom.ts";
 import { logo } from "../ui/logo.ts";
 import { mountPreview } from "../ui/settings-preview.ts";
+import { mountBackground } from "./backgrounds.ts";
 import { MAX_IMAGE_BYTES, imageUrl, storeImage } from "./backgrounds.ts";
 import { contrast, hslString, parseColor, rgbString, rotateHue, toHex } from "./color.ts";
 import {
@@ -24,6 +25,7 @@ import {
 import {
   PRESET_CATEGORIES, deletePreset, duplicatePreset, exportPalette, exportPreset, importPalette, importPreset, listPresets,
   pickGameplay, renamePreset, savePreset, toggleFavourite, type Preset, type PresetKind,
+  activePreset, presetModified, setActivePreset, updatePreset,
 } from "./presets.ts";
 
 type AreaId = "presets" | "colours" | "type" | "interface" | "backgrounds" | "gameplay" | "hud" | "lyrics";
@@ -529,6 +531,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     sSeg("hud", "scoreSide", "Score panel side", "Which side of the playfield.", [["left", "Left"], ["right", "Right"]]),
     sSeg("hud", "scoreAlign", "Score panel height", "Vertical position of the score panel.", [["top", "Top"], ["middle", "Middle"], ["bottom", "Bottom"]]),
     sSlider("hud", "hudScale", "Side panel size", "Size of the score and song panels.", 0.05, mul),
+    sSlider("hud", "nowPlayingScale", "Now playing size", "Size of the in-game song panel and lyrics.", 0.05, mul),
   );
 
   // Lyrics (settings).
@@ -569,7 +572,8 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
   const undoBtn = el("button", { type: "button", className: "sms-icon", title: "Undo (Ctrl+Z)", "aria-label": "Undo" }, "↶");
   const redoBtn = el("button", { type: "button", className: "sms-icon", title: "Redo (Ctrl+Shift+Z)", "aria-label": "Redo" }, "↷");
   const modCount = el("span", { className: "sms-modcount" });
-  const saveBtn = el("button", { type: "button", className: "smania-btn" }, "Save as preset…");
+  const saveBtn = el("button", { type: "button", className: "smania-btn" }, "Save as new…");
+  const presetBar = el("div", { className: "sms-presetbar", "aria-live": "polite" });
   const done = el("button", { type: "button", className: "smania-btn is-play" }, "Done");
   const search = el("input", { type: "search", className: "smania-lib-search sms-search", placeholder: "Search settings…", "aria-label": "Search settings" });
   const nav = el("nav", { className: "sms-nav", "aria-label": "Studio areas" });
@@ -582,7 +586,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
   const studio = el(
     "div",
     { className: "sm-studio" },
-    el("header", { className: "sms-head" }, el("div", { className: "sms-title" }, el("span", { className: "smania-kicker" }, "Customize"), el("h1", null, "Studio")), modCount, el("div", { className: "sms-actions" }, undoBtn, redoBtn, saveBtn, done)),
+    el("header", { className: "sms-head" }, el("div", { className: "sms-title" }, el("span", { className: "smania-kicker" }, "Customize"), el("h1", null, "Studio")), modCount, presetBar, el("div", { className: "sms-actions" }, undoBtn, redoBtn, saveBtn, done)),
     banner,
     el("div", { className: "sms-body" }, el("div", { className: "sms-side" }, search, nav), editor, el("aside", { className: "sms-preview" }, previewTabs, previewBox, contrastBox)),
   );
@@ -604,6 +608,52 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     }
     updatePreview?.(ctx.settings);
     renderContrast();
+    renderPresetBar();
+  }
+
+  /** The preset in use: its name, whether the current setup differs, and update / revert. */
+  function renderPresetBar(): void {
+    const p = activePreset();
+    if (!p) {
+      presetBar.replaceChildren();
+      presetBar.hidden = true;
+      return;
+    }
+    presetBar.hidden = false;
+    const changed = presetModified(p, getLook(), ctx.settings);
+    const parts: (HTMLElement | string)[] = [el("span", { className: "sms-presetbar-name", title: p.builtIn ? "Built-in preset" : "Your preset" }, el("span", { className: "sms-presetbar-k" }, "Preset"), p.name), changed ? el("span", { className: "sms-presetbar-mod" }, "Unsaved changes") : el("span", { className: "sms-presetbar-ok" }, "Saved")];
+    if (changed) {
+      const update = el("button", { type: "button", className: "sms-mini is-accent", disabled: p.builtIn, title: p.builtIn ? "Built-in presets can't be overwritten: use Save as new" : `Overwrite “${p.name}” with the current setup` }, "Update preset");
+      let armed = false;
+      update.addEventListener("click", () => {
+        if (!armed) {
+          armed = true;
+          update.textContent = `Overwrite “${p.name}”?`;
+          update.classList.add("is-danger");
+          setTimeout(() => {
+            armed = false;
+            update.textContent = "Update preset";
+            update.classList.remove("is-danger");
+          }, 4000);
+          return;
+        }
+        try {
+          updatePreset(p.id, cloneLook(getLook()), ctx.settings);
+          if (area === "presets") renderEditor();
+          renderPresetBar();
+        } catch (e) {
+          update.textContent = e instanceof Error ? e.message : String(e);
+        }
+      });
+      const revert = el("button", { type: "button", className: "sms-mini", title: `Go back to “${p.name}” as saved` }, "Revert");
+      revert.addEventListener("click", () => {
+        remember("revert");
+        applyPreset(p, false);
+        afterChange();
+      });
+      parts.push(update, revert);
+    }
+    presetBar.replaceChildren(...parts);
   }
 
   function renderNav(): void {
@@ -812,7 +862,9 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
       remember("preset");
       stopTrying(false);
       applyPreset(p, false);
+      setActivePreset(p.id);
       afterChange();
+      if (area === "presets") renderEditor();
     });
     const tryBtn = el("button", { type: "button", className: "sms-mini" }, "Try");
     tryBtn.addEventListener("click", () => {
@@ -827,7 +879,23 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     const exp = el("button", { type: "button", className: "sms-mini" }, "Export");
     exp.addEventListener("click", () => download(`${p.name.replace(/[^\w-]+/g, "-").toLowerCase() || "preset"}.smania-preset.json`, exportPreset(p)));
     const extra: HTMLElement[] = [];
+    const inUse = activePreset()?.id === p.id;
     if (!p.builtIn) {
+      const over = el("button", { type: "button", className: "sms-mini", title: "Replace this preset's contents with your current setup" }, "Overwrite with current");
+      let armedOver = false;
+      over.addEventListener("click", () => {
+        if (!armedOver) {
+          armedOver = true;
+          over.textContent = "Confirm overwrite";
+          over.classList.add("is-danger");
+          return;
+        }
+        updatePreset(p.id, cloneLook(getLook()), ctx.settings);
+        setActivePreset(p.id);
+        renderEditor();
+        renderPresetBar();
+      });
+      extra.push(over);
       const ren = el("button", { type: "button", className: "sms-mini" }, "Rename");
       ren.addEventListener("click", () => {
         const input = el("input", { type: "text", className: "sms-hex", value: p.name, "aria-label": "Preset name" });
@@ -853,9 +921,9 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     }
     return el(
       "div",
-      { className: "sms-pcard", "data-kind": p.kind },
+      { className: `sms-pcard${inUse ? " is-active" : ""}`, "data-kind": p.kind },
       el("div", { className: "sms-pcard-top" }, swatchStrip(p), star),
-      el("b", null, p.name),
+      el("b", null, p.name, inUse ? el("span", { className: "sms-inuse" }, presetModified(p, getLook(), ctx.settings) ? "In use · changed" : "In use") : ""),
       el("span", { className: "sms-desc" }, `${p.kind === "theme" ? "Theme" : p.kind === "gameplay" ? "Gameplay setup" : "Theme + gameplay"}${p.builtIn ? " · built-in" : ""}`),
       el("div", { className: "sms-pcard-actions" }, apply, tryBtn, dup, exp, ...extra),
     );
@@ -875,6 +943,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
       if (previewed) {
         const p = listPresets().find((x) => x.name === previewed.name);
         if (p?.gameplay) ctx.setSettings(sanitizeSettings({ ...ctx.settings, ...p.gameplay }));
+        if (p) setActivePreset(p.id);
       }
       showBanner();
       afterChange();
@@ -908,7 +977,8 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     ok.addEventListener("click", () => {
       try {
         const k = kind.value as PresetKind;
-        savePreset({ name: name.value || "My preset", kind: k, category: cat.value, favourite: false, ...(k !== "gameplay" ? { look: cloneLook(getLook()) } : {}), ...(k !== "theme" ? { gameplay: pickGameplay(ctx.settings) } : {}) });
+        const saved = savePreset({ name: name.value || "My preset", kind: k, category: cat.value, favourite: false, ...(k !== "gameplay" ? { look: cloneLook(getLook()) } : {}), ...(k !== "theme" ? { gameplay: pickGameplay(ctx.settings) } : {}) });
+        setActivePreset(saved.id);
         banner.hidden = true;
         area = "presets";
         renderNav();
@@ -918,7 +988,12 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
       }
     });
     cancel.addEventListener("click", () => (banner.hidden = true));
-    banner.replaceChildren(el("span", null, "Save current setup as"), name, kind, cat, ok, cancel, msg);
+    const cur = activePreset();
+    if (cur) {
+      kind.value = cur.kind;
+      name.value = cur.builtIn ? `${cur.name} (custom)` : `${cur.name} copy`;
+    }
+    banner.replaceChildren(el("span", null, "Save current setup as a new preset"), name, kind, cat, ok, cancel, msg);
     banner.hidden = false;
     name.focus();
   });
@@ -937,8 +1012,10 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
       previewBox.append(host);
       try {
         const p = mountPreview(host, ctx.settings);
+        // The gameplay background layer, as the game screen mounts it.
+        const unBg = mountBackground(host, "gameplay", true);
         updatePreview = (s) => p.update(s);
-        disposePreview = () => p.dispose();
+        disposePreview = () => (p.dispose(), unBg());
       } catch (e) {
         host.append(el("p", { className: "sms-desc" }, `Preview unavailable: ${e instanceof Error ? e.message : String(e)}`));
       }

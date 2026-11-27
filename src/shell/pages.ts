@@ -1,7 +1,10 @@
 // Shell pages. Each mounts into a host and returns a disposer. All song
 // listings use the shared trackList, so every page launches gameplay the same way.
 
-import type { ChartLibrary } from "../charts/chart-library.ts";
+import { groupBySong, type ChartLibrary, type ChartRecord } from "../charts/chart-library.ts";
+import { chartStars, fmtStars, starBand } from "../charts/rating.ts";
+import { allRecords, bestFor } from "../ui/best-scores.ts";
+import { artFor, rememberArt } from "../ui/art-cache.ts";
 import * as catalog from "../integration/spicetify/catalog.ts";
 import type { CatEntity, CatTrack } from "../integration/spicetify/catalog.ts";
 import type { LibraryItem, LibrarySource, LibraryTrack } from "../integration/spicetify/library.ts";
@@ -25,6 +28,44 @@ type Page = (host: HTMLElement, deps: PageDeps, route: Route) => (() => void) | 
 
 const toCat = (t: LibraryTrack): CatTrack => ({ ...t, artistUris: [], albumUri: null, playable: true });
 
+/**
+ * Double-click on a playlist, album or Liked Songs: start a random song from it
+ * in Spotify (inside that list, so playback continues through it) and open song
+ * select on the list, focused on that song.
+ */
+/**
+ * Click opens, double-click does something else. Opening navigates away, which
+ * would swallow the second click, so a single click waits briefly first.
+ */
+function singleOrDouble(node: HTMLElement, single: () => void, double: () => void): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  node.addEventListener("click", (e) => {
+    clearTimeout(timer);
+    if (e.detail >= 2) return double();
+    timer = setTimeout(single, 240);
+  });
+}
+
+export async function playRandomFrom(ctx: ShellCtx, library: LibrarySource, it: Pick<LibraryItem, "uri" | "name" | "type">): Promise<void> {
+  try {
+    let tracks: CatTrack[];
+    let contextUri: string | undefined = it.uri;
+    if (it.type === "album") tracks = (await catalog.album(it.uri)).tracks;
+    else if (it.type === "collection") {
+      tracks = (await library.tracks({ id: "liked", name: it.name, kind: "liked" })).map(toCat);
+      contextUri = likedContextUri();
+    } else tracks = (await library.tracks({ id: it.uri, uri: it.uri, name: it.name, kind: "playlist" })).map(toCat);
+    const playable = tracks.filter((t) => t.playable);
+    if (!playable.length) return ctx.toast(`“${it.name}” has no songs to play.`);
+    const pick = playable[Math.floor(Math.random() * playable.length)]!;
+    ctx.listen(pick.uri, contextUri);
+    ctx.playInMania(it.name, tracks, pick.uri, contextUri);
+    ctx.toast(`Random from ${it.name}: ${pick.title}`);
+  } catch (e) {
+    ctx.toast(`Couldn't play from “${it.name}”: ${e instanceof Error ? e.message : String(e)}`, true);
+  }
+}
+
 /** Loads async data into a host with loading / error / retry states. */
 function load<T>(host: HTMLElement, fetcher: () => Promise<T>, render: (data: T) => (HTMLElement | string)[], what: string): { alive: boolean } {
   const state = { alive: true };
@@ -39,7 +80,7 @@ function load<T>(host: HTMLElement, fetcher: () => Promise<T>, render: (data: T)
 }
 
 const libraryCache: { items: Promise<LibraryItem[]> | null } = { items: null };
-const libraryItems = (lib: LibrarySource) => (libraryCache.items ??= lib.items().catch((e) => ((libraryCache.items = null), Promise.reject(e))));
+export const libraryItems = (lib: LibrarySource) => (libraryCache.items ??= lib.items().catch((e) => ((libraryCache.items = null), Promise.reject(e))));
 
 function itemRoute(it: LibraryItem): Route | null {
   if (it.type === "collection") return { v: "liked" };
@@ -48,24 +89,61 @@ function itemRoute(it: LibraryItem): Route | null {
 }
 
 // ---------- Home ----------
+const GREETINGS: [number, string][] = [[5, "Late night session"], [12, "Good morning"], [18, "Good afternoon"], [23, "Good evening"], [24, "Late night session"]];
+const greeting = () => GREETINGS.find(([h]) => new Date().getHours() < h)![1];
+const ago = (t: number) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+};
+const starPillEl = (s: number) => el("span", { className: `smania-stars is-${starBand(s)}` }, `★ ${fmtStars(s)}`);
+
 const home: Page = (host, { ctx, library, playback, chartLib }) => {
-  const hero = el("section", { className: "sm-hero" });
+  let records: ChartRecord[] = [];
+  const hero = el("section", { className: "sm-hero is-home" });
   const renderHero = () => {
     const t = playback.snapshot().track;
+    const kicker = el("div", { className: "smania-kicker" }, t ? `On air · ${greeting()}` : greeting());
     if (!t) {
-      hero.replaceChildren(el("div", { className: "sm-hero-text" }, el("div", { className: "smania-kicker" }, "Spotify Mania"), el("h1", { className: "sm-hero-title" }, "Search any song. Play it."), el("p", { className: "sm-head-sub" }, "Find a track, generate its charts, and play it in sync with Spotify.")));
+      hero.style.removeProperty("--hero-art");
+      hero.replaceChildren(
+        el(
+          "div",
+          { className: "sm-hero-text" },
+          kicker,
+          el("h1", { className: "sm-hero-title" }, "Search any song. Play it."),
+          el("p", { className: "sm-head-sub" }, "Find a track, generate its charts, and play it in sync with Spotify."),
+          el("div", { className: "sm-head-actions" }, button("Song select", "smania-btn is-play", () => ctx.router.go({ v: "play" })), button("Search", "smania-btn", () => ctx.router.go({ v: "search" }))),
+        ),
+      );
       return;
     }
     const cat: CatTrack = { uri: t.uri, title: t.title, artists: t.artists, artistUris: [], album: t.album ?? "", albumUri: null, artUrl: t.artUrl, durationMs: t.durationMs, playable: !t.isLocal };
+    rememberArt(t.uri, t.artUrl);
+    if (t.artUrl) hero.style.setProperty("--hero-art", `url("${t.artUrl}")`);
+    else hero.style.removeProperty("--hero-art");
+    const mine = records.filter((r) => r.chart.meta.trackId === t.uri);
+    const best = mine
+      .map((r) => ({ r, pb: bestFor(r.chart) }))
+      .filter((x) => x.pb)
+      .sort((a, b) => b.pb!.best.score - a.pb!.best.score)[0];
+    const stars = mine.map((r) => chartStars(r.chart));
     hero.replaceChildren(
       art(t.artUrl, "sm-hero-art", t.title),
       el(
         "div",
         { className: "sm-hero-text" },
-        el("div", { className: "smania-kicker" }, "On air"),
+        kicker,
         el("h1", { className: "sm-hero-title" }, t.title),
         el("div", { className: "sm-head-sub" }, [t.artists, t.album].filter(Boolean).join(" · ")),
-        el("div", { className: "sm-head-actions" }, button("Play this song", "smania-btn is-play", () => ctx.playInMania("Now playing", [cat], t.uri)), button("Lyrics", "smania-btn", () => ctx.router.go({ v: "lyrics" }))),
+        el(
+          "div",
+          { className: "sm-hero-facts" },
+          mine.length
+            ? el("span", null, `${mine.length} chart${mine.length === 1 ? "" : "s"} `, starPillEl(Math.min(...stars)), stars.length > 1 ? " – " : "", stars.length > 1 ? starPillEl(Math.max(...stars)) : "")
+            : el("span", null, "No charts for this song yet"),
+          best ? el("span", { className: "sm-hero-pb" }, el("b", { className: `smania-pb-chip is-${best.pb!.best.grade.toLowerCase()}` }, best.pb!.best.grade), ` Best ${best.pb!.best.score.toLocaleString("en-US")} on ${best.r.chart.meta.difficulty}`) : "",
+        ),
+        el("div", { className: "sm-head-actions" }, button(mine.length ? "Play chart" : "Play this song", "smania-btn is-play", () => ctx.playInMania("Now playing", [cat], t.uri)), button("Lyrics", "smania-btn", () => ctx.router.go({ v: "lyrics" }))),
       ),
     );
   };
@@ -77,45 +155,109 @@ const home: Page = (host, { ctx, library, playback, chartLib }) => {
     if (e.key === "Enter" && searchBox.value.trim()) ctx.router.go({ v: "search", q: searchBox.value.trim() });
   });
 
+  const tiles = el("section", { className: "sm-home-tiles", "aria-label": "Shortcuts" });
+  const plays = el("div");
   const recents = el("div");
-  const chartsBox = el("div");
-  host.append(hero, el("div", { className: "sm-home-search" }, searchBox), recents, chartsBox);
+  const fresh = el("div");
+  host.append(hero, el("div", { className: "sm-home-search" }, searchBox), tiles, plays, recents, fresh);
+
+  const tile = (cls: string, title: string, sub: string, onClick: () => void) => {
+    const b = el("button", { type: "button", className: `sm-home-tile ${cls}` }, el("span", { className: "sm-home-tile-ic", "aria-hidden": "true" }), el("b", null, title), el("span", null, sub));
+    b.addEventListener("click", onClick);
+    return b;
+  };
+  const renderGame = () => {
+    const pbs = allRecords();
+    const songs = groupBySong(records);
+    const cleared = pbs.length;
+    const sRanks = pbs.filter((r) => r.best.grade === "S" || r.best.grade === "SS").length;
+    const maxStars = records.length ? Math.max(...records.map((r) => chartStars(r.chart))) : 0;
+    tiles.replaceChildren(
+      tile("is-select", "Song select", "Your playlists and Liked Songs, ready to play", () => ctx.router.go({ v: "play" })),
+      tile("is-local", "Local charts", songs.length ? `${songs.length} song${songs.length === 1 ? "" : "s"} · ${records.length} charts · up to ★ ${fmtStars(maxStars)}` : "Browse every chart by song and difficulty", () => ctx.openLocalCharts()),
+      tile("is-pb", "Personal bests", cleared ? `${cleared} chart${cleared === 1 ? "" : "s"} cleared · ${sRanks} S rank${sRanks === 1 ? "" : "s"}` : "Clear a chart to set your first record", () => ctx.openLocalCharts(pbs[0]?.chartId)),
+      tile("is-studio", "Studio", "Themes, note skins, presets", () => ctx.router.go({ v: "studio" })),
+    );
+
+    // Recent plays: real records only (from the personal-best store).
+    const recent = pbs.slice(0, 8);
+    plays.replaceChildren(
+      el(
+        "section",
+        { className: "sm-strip" },
+        el("div", { className: "sm-strip-head" }, el("h2", { className: "smania-kicker" }, "Recent plays")),
+        recent.length
+          ? el(
+              "div",
+              { className: "sm-play-cards" },
+              ...recent.map((r) => {
+                const b = el(
+                  "button",
+                  { type: "button", className: "sm-play-card", title: `Open ${r.title} (${r.difficulty}) in Local charts` },
+                  art(artFor(r.trackId), "sm-play-art", r.title),
+                  el("span", { className: `sm-play-grade is-${r.best.grade.toLowerCase()}` }, r.best.grade),
+                  el("span", { className: "sm-play-title" }, r.title),
+                  el("span", { className: "sm-play-sub" }, `${r.difficulty} · ${r.best.score.toLocaleString("en-US")}`),
+                  el("span", { className: "sm-play-meta" }, `${(r.best.accuracy * 100).toFixed(1)}% · ${r.plays} play${r.plays === 1 ? "" : "s"} · ${ago(r.lastPlayed)}`),
+                );
+                b.addEventListener("click", () => ctx.openLocalCharts(r.chartId));
+                return b;
+              }),
+            )
+          : el("div", { className: "sm-empty" }, el("p", null, "No plays yet. Finish a chart (not in practice) and your score, grade and best combo are kept here."), button("Find a chart", "smania-btn", () => ctx.openLocalCharts())),
+      ),
+    );
+
+    // Fresh charts: the newest songs with charts, one card per song (not per difficulty).
+    const newest = songs
+      .map((g) => ({ g, at: Math.max(0, ...g.records.map((r) => r.addedAt ?? 0)) }))
+      .filter((x) => x.g.records.some((r) => r.origin === "stored"))
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 8);
+    fresh.replaceChildren(
+      el(
+        "section",
+        { className: "sm-strip" },
+        el("div", { className: "sm-strip-head" }, el("h2", { className: "smania-kicker" }, "Fresh charts"), newest.length ? button("Manage charts", "smania-btn is-ghost", () => ctx.router.go({ v: "charts" })) : ""),
+        newest.length
+          ? el(
+              "div",
+              { className: "sm-song-cards" },
+              ...newest.map(({ g }) => {
+                const st = g.records.map((r) => chartStars(r.chart)).sort((a, b) => a - b);
+                const b = el(
+                  "button",
+                  { type: "button", className: "sm-song-card" },
+                  art(artFor(g.trackId), "sm-song-art", g.title),
+                  el("span", { className: "sm-song-title" }, g.title),
+                  el("span", { className: "sm-song-sub" }, g.artist),
+                  el("span", { className: "sm-song-diffs" }, el("span", { className: "smania-diff-dots" }, ...st.map((s) => el("i", { className: `is-${starBand(s)}` }))), `★ ${fmtStars(st[0]!)}${st.length > 1 ? `–${fmtStars(st[st.length - 1]!)}` : ""}`),
+                );
+                b.addEventListener("click", () => ctx.openLocalCharts(g.records[Math.floor((g.records.length - 1) / 2)]!.chart.id));
+                return b;
+              }),
+            )
+          : el("div", { className: "sm-empty" }, el("p", null, "No charts of your own yet. Open any song and press Generate charts, or generate from an audio file."), button("Search songs", "smania-btn", () => ctx.router.go({ v: "search" }))),
+      ),
+    );
+  };
+  renderGame();
+
   const st = load(
     recents,
     () => libraryItems(library),
     (items) => {
       const top = queryLibrary(items, { filter: "all", sort: "recents", query: "" }).slice(0, 12);
       const ents: CatEntity[] = top.filter((i) => itemRoute(i)).map((i) => ({ uri: i.type === "collection" ? "spotify:collection" : i.uri, kind: (i.type === "collection" ? "playlist" : i.type) as CatEntity["kind"], name: i.name, sub: i.creator ?? TYPE_LABELS[i.type], artUrl: i.imageUrl }));
-      const strip = entityStrip({ ...ctx, router: { ...ctx.router, go: (r: Route) => ctx.router.go(r.v === "playlist" && r.uri === "spotify:collection" ? { v: "liked" } : r) } as ShellCtx["router"] }, "Jump back in", ents);
-      return [strip];
+      return [entityStrip({ ...ctx, router: { ...ctx.router, go: (r: Route) => ctx.router.go(r.v === "playlist" && r.uri === "spotify:collection" ? { v: "liked" } : r) } as ShellCtx["router"] }, "Jump back in", ents)];
     },
     "your library",
   );
   void chartLib.all().then((recs) => {
     if (!st.alive) return;
-    const mine = recs.filter((r) => r.origin === "stored").sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0)).slice(0, 6);
-    if (!mine.length) return;
-    chartsBox.replaceChildren(
-      el(
-        "section",
-        { className: "sm-strip" },
-        el("h2", { className: "smania-kicker" }, "Your charts"),
-        el(
-          "div",
-          { className: "sm-chart-list" },
-          ...mine.map((r) => {
-            const c = r.chart;
-            const b = el("button", { type: "button", className: "sm-chart-row" }, el("b", null, c.meta.title), el("span", null, ` · ${c.meta.artist}`), el("i", null, `${c.meta.difficulty}${c.meta.level ? ` ${c.meta.level}` : ""}${c.meta.generated ? " · GEN" : ""}`));
-            b.addEventListener("click", () => {
-              const tid = c.meta.trackId;
-              if (tid?.startsWith("spotify:track:")) ctx.playInMania(c.meta.title, [{ uri: tid, title: c.meta.title, artists: c.meta.artist, artistUris: [], album: c.meta.album ?? "", albumUri: null, artUrl: null, durationMs: c.meta.durationMs, playable: true }], tid);
-              else ctx.router.go({ v: "play" });
-            });
-            return b;
-          }),
-        ),
-      ),
-    );
+    records = recs;
+    renderHero();
+    renderGame();
   });
   return () => {
     st.alive = false;
@@ -202,35 +344,118 @@ const search: Page = (host, { ctx }, route) => {
 // ---------- Library ----------
 /** Library page browsing state (filter, sort and view are remembered). */
 const libBrowse = browseState("spotify-mania:library-page", { filter: "all", sort: "recents", view: "grid" });
-const libraryPage: Page = (host, { ctx, library }) => {
+const libraryPage: Page = (host, { ctx, library, chartLib }) => {
+  const featured = el("section", { className: "sm-lib-featured", "aria-label": "Featured" });
   const body = el("div");
-  host.append(pageHead({ kicker: "Your library", title: "Library" }), body);
+  host.append(pageHead({ kicker: "Your library", title: "Library" }), featured, body);
+
+  /** Loads a list's tracks and opens song select on it (gameplay entry from the library). */
+  const playList = async (it: LibraryItem, btn: HTMLButtonElement) => {
+    btn.disabled = true;
+    try {
+      if (it.type === "album") {
+        const d = await catalog.album(it.uri);
+        ctx.playInMania(d.title, d.tracks, undefined, it.uri);
+      } else {
+        const liked = it.type === "collection";
+        const tracks = (await library.tracks(liked ? { id: "liked", name: it.name, kind: "liked" } : { id: it.uri, uri: it.uri, name: it.name, kind: "playlist" })).map(toCat);
+        if (!tracks.length) return ctx.toast(`“${it.name}” has no songs to play.`);
+        ctx.playInMania(it.name, tracks, undefined, liked ? likedContextUri() : it.uri);
+      }
+    } catch (e) {
+      ctx.toast(`Couldn't open “${it.name}”: ${e instanceof Error ? e.message : String(e)}`, true);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  const card = (it: LibraryItem) => {
+    const open = () => {
+      const r = itemRoute(it);
+      if (r) ctx.router.go(r);
+      else ctx.listen(it.uri);
+    };
+    const playable = it.type === "playlist" || it.type === "collection" || it.type === "album";
+    const b = el(
+      "div",
+      { className: `sm-lib-item is-${it.type}`, role: "listitem" },
+      el(
+        "button",
+        { type: "button", className: "sm-lib-open", title: `Open ${it.name}` },
+        art(it.imageUrl, "sm-lib-art", it.name),
+        el("span", { className: "sm-tile-name" }, it.name),
+        el("span", { className: "sm-tile-sub" }, el("span", { className: "sm-lib-type" }, TYPE_LABELS[it.type].replace(/s$/, "")), it.creator ? ` · ${it.creator}` : ""),
+      ),
+    );
+    const openBtn = b.querySelector<HTMLElement>(".sm-lib-open")!;
+    if (it.type === "playlist" || it.type === "album") {
+      openBtn.title = `Open ${it.name} · double-click to play a random song`;
+      singleOrDouble(openBtn, open, () => void playRandomFrom(ctx, library, it));
+    } else openBtn.addEventListener("click", open);
+    if (playable) {
+      const play = el("button", { type: "button", className: "sm-lib-play", title: `Play “${it.name}” in Mania`, "aria-label": `Play ${it.name} in Mania` });
+      play.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void playList(it, play);
+      });
+      b.append(play);
+    }
+    return b;
+  };
+
+  // Featured: Liked Songs and Local charts, the two collections you play most from.
+  const renderFeatured = (items: LibraryItem[], recs: ChartRecord[]) => {
+    const liked = items.find((i) => i.type === "collection");
+    const songs = groupBySong(recs);
+    const covers = songs.map((g) => artFor(g.trackId)).filter((u): u is string => !!u).slice(0, 4);
+    const local = el(
+      "button",
+      { type: "button", className: "sm-feature is-local", title: "Open the Local charts song browser" },
+      el("span", { className: `sm-feature-collage${covers.length >= 4 ? " is-four" : ""}`, "aria-hidden": "true" }, ...(covers.length >= 4 ? covers.map((u) => el("img", { src: u, alt: "" })) : [el("span", null, "♫")])),
+      el("span", { className: "sm-feature-text" }, el("span", { className: "smania-kicker" }, "Spotify Mania"), el("b", null, "Local charts"), el("span", null, recs.length ? `${songs.length} song${songs.length === 1 ? "" : "s"} · ${recs.length} charts` : "Every chart you make or import")),
+    );
+    local.addEventListener("click", () => ctx.openLocalCharts());
+    const kids: HTMLElement[] = [local];
+    if (liked) {
+      const lb = el(
+        "div",
+        { className: "sm-feature is-liked" },
+        el("button", { type: "button", className: "sm-feature-open", title: "Open Liked Songs" }, el("span", { className: "sm-feature-collage is-liked", "aria-hidden": "true" }, el("span", null, "♥")), el("span", { className: "sm-feature-text" }, el("span", { className: "smania-kicker" }, "Playlist"), el("b", null, liked.name), el("span", null, "Your saved songs"))),
+      );
+      const likedOpen = lb.querySelector<HTMLElement>(".sm-feature-open")!;
+      likedOpen.title = "Open Liked Songs · double-click to play a random song";
+      singleOrDouble(likedOpen, () => ctx.router.go({ v: "liked" }), () => void playRandomFrom(ctx, library, liked));
+      const play = el("button", { type: "button", className: "sm-lib-play", title: "Play Liked Songs in Mania", "aria-label": "Play Liked Songs in Mania" });
+      play.addEventListener("click", () => void playList(liked, play));
+      lb.append(play);
+      kids.push(lb);
+    }
+    featured.replaceChildren(...kids);
+  };
+  let recs: ChartRecord[] = [];
+  let libItems: LibraryItem[] = [];
+  renderFeatured([], []);
+  void chartLib.all().then((r) => {
+    recs = r;
+    renderFeatured(libItems, recs);
+  });
+
   const st = load(
     body,
     () => libraryItems(library),
     (items) => {
-      const grid = el("div");
+      libItems = items;
+      renderFeatured(items, recs);
+      const grid = el("div", { role: "list" });
       const controls = libraryControls(libBrowse, { viewStyle: "button", onChange: () => draw() });
-      const controlsRow = el("div", { className: "sm-lib-controls" }, controls.chips, controls.search, controls.sort, controls.view);
+      const count = el("span", { className: "sm-lib-count" });
+      const controlsRow = el("div", { className: "sm-lib-controls" }, controls.chips, controls.search, controls.sort, controls.view, count);
       const draw = () => {
-        const shown = controls.apply(items);
+        const shown = controls.apply(items).filter((i) => i.type !== "collection"); // Liked Songs is featured above
         const q = libBrowse.query;
-        const liked = items.find((i) => i.type === "collection");
-        const all = controls.activeFilter === "all" && liked && !shown.includes(liked) && "liked songs".includes(q.toLowerCase()) ? [liked, ...shown] : shown;
         grid.className = libBrowse.view === "grid" ? "sm-lib-grid" : "sm-lib-list";
-        grid.replaceChildren(
-          ...(all.length
-            ? all.map((it) => {
-                const b = el("button", { type: "button", className: "sm-lib-item" }, art(it.imageUrl, "sm-lib-art", it.name), el("span", { className: "sm-tile-name" }, it.name), el("span", { className: "sm-tile-sub" }, [TYPE_LABELS[it.type].replace(/s$/, ""), it.creator].filter(Boolean).join(" · ")));
-                b.addEventListener("click", () => {
-                  const r = itemRoute(it);
-                  if (r) ctx.router.go(r);
-                  else ctx.listen(it.uri);
-                });
-                return b;
-              })
-            : [status(q ? `Nothing matches “${q}”.` : "Nothing here.")]),
-        );
+        count.textContent = `${shown.length} item${shown.length === 1 ? "" : "s"}`;
+        grid.replaceChildren(...(shown.length ? shown.map(card) : [status(q ? `Nothing matches “${q}”.` : "Nothing here.")]));
       };
       draw();
       return [controlsRow, grid];

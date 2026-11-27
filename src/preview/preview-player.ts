@@ -1,4 +1,4 @@
-// Hover-to-preview playback. One shared instance per window (the app bundle and
+// Song previews: on hover in track lists, on selection in the song selector. One shared instance per window (the app bundle and
 // the theme script both use it), so two previews can never overlap.
 // It never touches Spotify's own playback: previews use a separate <audio>.
 
@@ -17,6 +17,7 @@ export type PreviewStatus = "idle" | "waiting" | "resolving" | "playing" | "unav
 
 const HOVER_DELAY_MS = 380;
 const LEAVE_GRACE_MS = 220;
+const SELECT_DELAY_MS = 450;
 const ACTIVE_CLASS = "smania-previewing";
 
 export class PreviewPlayer {
@@ -65,6 +66,31 @@ export class PreviewPlayer {
     const token = ++this.token;
     this.status = "waiting";
     this.startTimer = setTimeout(() => void this.start(uri, el, token), HOVER_DELAY_MS);
+  }
+
+  /**
+   * The song selector's selection changed. Unlike hover there is no "leave":
+   * the preview follows the selection until it changes or stop() is called.
+   * Waits a little longer than hover so scrolling past songs starts nothing.
+   * `uri` null (a song without a Spotify track) stops any preview.
+   */
+  select(uri: string | null, el: Element | null): void {
+    clearTimeout(this.leaveTimer);
+    clearTimeout(this.startTimer);
+    if (uri && uri === this.currentUri) {
+      // Same song, row re-rendered: move the "playing" marker, keep the audio.
+      if (el && el !== this.currentEl) {
+        this.currentEl?.classList.remove(ACTIVE_CLASS);
+        this.currentEl = el;
+        el.classList.add(ACTIVE_CLASS);
+      }
+      return;
+    }
+    this.stop();
+    if (!uri || !el || this.env.settings().mode === "off") return;
+    const token = this.token;
+    this.status = "waiting";
+    this.startTimer = setTimeout(() => void this.start(uri, el, token), SELECT_DELAY_MS);
   }
 
   /** Pointer left a row; stop after a short grace period. */

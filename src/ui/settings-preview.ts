@@ -1,10 +1,16 @@
-// Live settings preview: a short looping demo chart, auto-played with a
+// Live gameplay preview: a short looping demo chart, auto-played with a
 // varied timing pattern so every judgement, hold, chord and effect shows.
+//
+// It uses the real renderer and the same settings → renderer mapping as the
+// game (playfieldConfig), and mirrors the game screen's layout rules: the
+// playfield is as wide as in game (lanes, gaps, room for side text), moved by
+// the playfield position, with the score panel on its configured side.
+// Not shown: the song info / lyrics panel and the in-game background artwork.
 
 import { CHART_FORMAT, type Chart, type Lane, type Note } from "../core/chart/chart.ts";
 import { Game } from "../core/gameplay/game.ts";
 import { FrameLoop } from "../app/frame-loop.ts";
-import { PlayfieldRenderer } from "../render/playfield.ts";
+import { PlayfieldRenderer, SIDE_TEXT_ROOM } from "../render/playfield.ts";
 import type { Settings } from "../settings/settings.ts";
 import { playfieldConfig } from "./appearance.ts";
 import { el } from "./dom.ts";
@@ -32,15 +38,46 @@ function demoChart(): Chart {
 /** Offsets applied by the auto-player, cycling through judgements. */
 const AUTO_OFFSETS = [0, 12, -30, 0, 48, -8, 0, 75, 0, -20, 130];
 
+/** Playfield width as the game screen computes it (game-screen.ts). */
+export function previewPlayfieldWidth(s: Settings): number {
+  const sideRoom = Math.abs(s.judgementX) > 0.25 || Math.abs(s.comboX) > 0.25 ? SIDE_TEXT_ROOM * 2 : 0;
+  return s.laneWidth * 4 + s.laneGap * 3 + 8 + sideRoom;
+}
+
 export function mountPreview(host: HTMLElement, initial: Settings): { update(s: Settings): void; dispose(): void } {
   const stage = el("div", { className: "smania-preview-stage" });
-  host.append(el("div", { className: "smania-preview" }, stage, el("div", { className: "smania-preview-caption" }, "Preview · auto-play")));
+  const scoreEl = el("div", { className: "smania-preview-score" });
+  const accEl = el("div", { className: "smania-preview-acc" });
+  const hud = el("div", { className: "smania-preview-hud" }, scoreEl, accEl);
+  const field = el("div", { className: "smania-preview-field" }, stage, hud);
+  const note = el("div", { className: "smania-preview-caption" });
+  host.append(el("div", { className: "smania-preview" }, field, note));
   const chart = demoChart();
   let settings = initial;
   const renderer = new PlayfieldRenderer(stage, { ...playfieldConfig(settings), heightRatio: 1 });
   let game!: Game;
   let next = 0;
   const releases: { at: number; lane: Lane }[] = [];
+
+  /** Width, position and HUD placement, following the same settings as the game screen. */
+  const layout = () => {
+    const s = settings;
+    const box = field.clientWidth || 360;
+    const w = Math.min(box, previewPlayfieldWidth(s));
+    stage.style.width = `${w}px`;
+    stage.style.transform = `translateX(${Math.round((s.playfieldX * (box - w)) / 2)}px)`;
+    hud.dataset["side"] = s.scoreSide;
+    hud.dataset["align"] = s.scoreAlign;
+    hud.style.setProperty("--hud-scale", String(s.hudScale));
+    scoreEl.hidden = !s.showScore;
+    accEl.hidden = !s.showAccuracy;
+    hud.hidden = !s.showScore && !s.showAccuracy;
+    const clipped = previewPlayfieldWidth(s) > box;
+    note.textContent = clipped ? "Preview · auto-play · lanes narrowed to fit this pane (full width in game)" : "Preview · auto-play";
+  };
+  const resize = new ResizeObserver(() => layout());
+  resize.observe(field);
+
   const start = (now: number) => {
     game = new Game(chart, {
       countdownMs: 0,
@@ -52,7 +89,9 @@ export function mountPreview(host: HTMLElement, initial: Settings): { update(s: 
     releases.length = 0;
     game.start(now);
   };
+  layout();
   start(performance.now());
+  let lastScore = -1;
   const loop = new FrameLoop((now) => {
     const t = game.songTime(now);
     while (next < chart.notes.length && t >= chart.notes[next]!.t + AUTO_OFFSETS[next % AUTO_OFFSETS.length]!) {
@@ -69,6 +108,12 @@ export function mountPreview(host: HTMLElement, initial: Settings): { update(s: 
     }
     game.tick(now);
     renderer.draw(game, now);
+    const sc = game.session.score;
+    if (sc.score !== lastScore) {
+      lastScore = sc.score;
+      scoreEl.textContent = sc.score.toLocaleString("en-US");
+      accEl.textContent = `${(sc.accuracy * 100).toFixed(2)}%`;
+    }
     if (game.phase === "finished") start(now);
   });
   loop.start();
@@ -76,9 +121,11 @@ export function mountPreview(host: HTMLElement, initial: Settings): { update(s: 
     update(s) {
       settings = s;
       renderer.setConfig({ ...playfieldConfig(s), heightRatio: 1 });
+      layout();
     },
     dispose() {
       loop.stop();
+      resize.disconnect();
       renderer.dispose();
     },
   };

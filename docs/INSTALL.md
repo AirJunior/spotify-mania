@@ -106,7 +106,10 @@ current Spotify version.
    - `dist\spotify-mania` → `%APPDATA%\spicetify\CustomApps\spotify-mania`
      (`index.js`, `manifest.json`, `style.css`)
    - `dist\theme\SpotifyMania` → `%APPDATA%\spicetify\Themes\SpotifyMania`
-     (`user.css`, `color.ini`, `theme.js`)
+     (`user.css`, `color.ini`, `theme.js`, and `assets\smania-ml\`: about 26 MB of
+     optional model files used only by *Generate from audio file*; `spicetify apply`
+     copies a theme's `assets` folder into Spotify. If they don't load, audio-file
+     generation falls back to the built-in analysis and says so)
 
 ## 5. Configure Spicetify (first time only)
 

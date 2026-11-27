@@ -18,6 +18,7 @@ import type { PreviewPlayer } from "../preview/preview-player.ts";
 import { getSettings, putSettings, sanitizeSettings, type KeyValueStore, type Settings } from "../settings/settings.ts";
 import { mountCharts } from "./app/charts-screen.ts";
 import type { AppContext, RunTrack, SelectState, Source } from "./app/context.ts";
+import { loadLocalPrefs } from "./app/context.ts";
 import { mountDiagnostics } from "./app/diagnostics-screen.ts";
 import { mountStudio } from "../customize/studio.ts";
 import { mountResults } from "./app/results-screen.ts";
@@ -76,6 +77,8 @@ export interface GameAppController {
   show(screen: AppScreen): void;
   /** Opens song select on a list of tracks (search results, album, playlist…), focused on one. */
   openTrackList(name: string, tracks: LibraryTrack[], focusUri?: string, contextUri?: string): void;
+  /** Opens song select on Local Charts, optionally focused on one chart (its song expanded, that difficulty chosen). */
+  openLocalCharts(focusChartId?: string): void;
 }
 
 const LIB_PREFS = "spotify-mania:library-panel";
@@ -105,6 +108,8 @@ export function mountGameApp(root: HTMLElement, opts: GameAppOptions = {}): Game
     libError: null,
     libLoading: null,
     lib: browseState(LIB_PREFS, { filter: "all", sort: "recents", view: "list" }),
+    local: loadLocalPrefs(),
+    localSong: null,
   };
 
   function show(mount: (container: HTMLElement) => () => void, name: string): void {
@@ -257,6 +262,22 @@ export function mountGameApp(root: HTMLElement, opts: GameAppOptions = {}): Game
       sel.selectedKey = focusUri ?? tracks[0]?.uri ?? null;
       sel.filter = "";
       ctx.go.select();
+    },
+    openLocalCharts: (focusChartId) => {
+      sel.current = testSource;
+      sel.filter = "";
+      void (async () => {
+        const rec = focusChartId ? (await ctx.refreshCharts()).find((r) => r.chart.id === focusChartId) : null;
+        if (rec) {
+          // The Local Charts song key (chart-library groupBySong): track id, or title|artist.
+          const m = rec.chart.meta;
+          const songKey = m.trackId ?? `untracked:${m.title.toLowerCase()}|${m.artist.toLowerCase()}`;
+          sel.diffChoice.set(songKey, rec.chart.id!);
+          sel.selectedKey = songKey;
+          sel.localSong = null;
+        }
+        ctx.go.select();
+      })();
     },
     dispose: () => {
       activeAudio?.dispose();

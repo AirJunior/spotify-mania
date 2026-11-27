@@ -33,7 +33,7 @@ export interface NoteEvent {
 }
 
 export interface Segmenting {
-  segments: { start: number; end: number; intensity: number }[];
+  segments: { start: number; end: number; intensity: number; repeatOf?: number }[];
   segmentOf: (t: number) => number;
 }
 
@@ -74,18 +74,27 @@ export function buildSlots(a: RhythmAnalysis, seg: Segmenting): { slots: Slot[];
     return { slots, gridded: false, beatMs };
   }
   const beats = a.beats;
-  const down = new Set(a.downbeats ?? []);
-  const firstDown = a.downbeats?.[0] ?? 0;
+  const downs = [...new Set(a.downbeats ?? [])].sort((x, y) => x - y);
+  const down = new Set(downs);
+  const firstDown = downs[0] ?? 0;
+  // Beats per bar: the most common gap between downbeats (3/4, 6/8 … not just 4/4).
+  const gaps = new Map<number, number>();
+  for (let k = 1; k < downs.length; k++) gaps.set(downs[k]! - downs[k - 1]!, (gaps.get(downs[k]! - downs[k - 1]!) ?? 0) + 1);
+  const meter = [...gaps].filter(([g]) => g >= 2 && g <= 7).sort((x, y) => y[1] - x[1])[0]?.[0] ?? 4;
+  let di = -1;
   for (let i = 0; i < beats.length; i++) {
     const b = beats[i]!;
     const len = (beats[i + 1] ?? b + (b - (beats[i - 1] ?? b - beatMs))) - b;
-    const beatInBar = (((i - firstDown) % 4) + 4) % 4;
-    const bar = Math.floor((i - firstDown) / 4);
+    // Bar position counts from the latest real downbeat, so odd bars and drift don't shift the grid.
+    while (di + 1 < downs.length && downs[di + 1]! <= i) di++;
+    const beatInBar = di >= 0 ? (i - downs[di]!) % meter : (((i - firstDown) % meter) + meter) % meter;
+    const bar = di >= 0 ? di : Math.floor((i - firstDown) / meter);
+    const strongMid = meter % 2 === 0 && beatInBar === meter / 2;
     const positions: [number, 0 | 1 | 2][] = a.triplet?.[i]
       ? [[0, 0], [1 / 3, 1], [2 / 3, 1]]
       : [[0, 0], [0.25, 2], [0.5, 1], [0.75, 2]];
     for (const [frac, level] of positions) {
-      const metric = level === 0 ? (down.has(i) ? 1 : beatInBar === 2 ? 0.8 : 0.7) : level === 1 ? 0.45 : 0.25;
+      const metric = level === 0 ? (down.has(i) ? 1 : strongMid ? 0.8 : 0.7) : level === 1 ? 0.45 : 0.25;
       const t = Math.round(b + len * frac);
       slots.push({ t, beat: i, level, metric, barPos: `${beatInBar}:${Math.round(frac * 12)}`, bar, segment: seg.segmentOf(t), onset: null, sal: 0, beatLen: len });
     }
@@ -126,7 +135,16 @@ export function buildSlots(a: RhythmAnalysis, seg: Segmenting): { slots: Slot[];
 export function selectNotes(slots: Slot[], seg: Segmenting, p: Profile, densityScale = 1): Slot[] {
   const chosen: Slot[] = [];
   const bySeg = new Map<number, Slot[]>();
-  for (const s of slots) if (s.level <= p.maxLevel && s.sal >= p.salienceFloor) (bySeg.get(s.segment) ?? bySeg.set(s.segment, []).get(s.segment)!).push(s);
+  const allBySeg = new Map<number, Slot[]>();
+  for (const s of slots) {
+    if (s.level > p.maxLevel) continue;
+    (allBySeg.get(s.segment) ?? allBySeg.set(s.segment, []).get(s.segment)!).push(s);
+    if (s.sal >= p.salienceFloor) (bySeg.get(s.segment) ?? bySeg.set(s.segment, []).get(s.segment)!).push(s);
+  }
+  /** Rhythm picked per segment, as "bar within segment|position in bar". */
+  const picked = new Map<number, Set<string>>();
+  const firstBar = (si: number) => Math.min(...(allBySeg.get(si) ?? []).map((s) => s.bar));
+  const posKey = (s: Slot, base: number) => `${s.bar - base}|${s.barPos}`;
   for (const [si, cands] of bySeg) {
     const sg = seg.segments[si]!;
     const secs = Math.max(0.5, (sg.end - sg.start) / 1000);
@@ -134,6 +152,24 @@ export function selectNotes(slots: Slot[], seg: Segmenting, p: Profile, densityS
     const ranked = [...cands].sort((a, b) => b.sal - a.sal || a.t - b.t);
     const pick: Slot[] = [];
     const ok = (s: Slot) => pick.every((x) => Math.abs(x.t - s.t) >= p.minGapMs);
+    const base = firstBar(si);
+    const record = () => picked.set(si, new Set(pick.map((s) => posKey(s, base))));
+
+    // A repeated section (second chorus…) replays the first occurrence's rhythm
+    // wherever this one sounds there too, then tops up from its own strongest hits.
+    const tmpl = sg.repeatOf !== undefined ? picked.get(sg.repeatOf) : undefined;
+    if (tmpl?.size && cands[0]?.barPos) {
+      const same = (allBySeg.get(si) ?? []).filter((s) => tmpl.has(posKey(s, base)) && (s.onset || s.level === 0)).sort((a, b) => b.sal - a.sal);
+      for (const s of same) if (ok(s)) pick.push(s);
+      for (const s of ranked) {
+        if (pick.length >= target * 0.9) break;
+        if (!pick.includes(s) && ok(s)) pick.push(s);
+      }
+      record();
+      chosen.push(...pick);
+      continue;
+    }
+
     for (const s of ranked) {
       if (pick.length >= target) break;
       if (ok(s)) pick.push(s);
@@ -156,6 +192,7 @@ export function selectNotes(slots: Slot[], seg: Segmenting, p: Profile, densityS
         if (s.onset && s.sal >= p.salienceFloor * 1.5 && ok(s)) pick.push(s);
       }
     }
+    record();
     chosen.push(...pick);
   }
   chosen.sort((a, b) => a.t - b.t);

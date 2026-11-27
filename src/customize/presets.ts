@@ -10,7 +10,7 @@ import { BUILTIN_THEMES, TOKEN_IDS, sanitizeLook, sanitizeToken, themeLook, type
 export const GAMEPLAY_KEYS = [
   "noteSkin", "laneWidth", "laneGap", "heightRatio", "hitLine", "playfieldX", "laneOpacity", "noteScale", "holdStyle",
   "laneBackgrounds", "effects", "hitEffects", "particles", "glow", "showJudgement", "showOffset", "showCombo", "showScore",
-  "showAccuracy", "judgementScale", "judgementY", "comboY", "judgementX", "comboX", "scoreSide", "scoreAlign", "hudScale", "beatPulse",
+  "showAccuracy", "judgementScale", "judgementY", "comboY", "judgementX", "comboX", "scoreSide", "scoreAlign", "hudScale", "nowPlayingScale", "beatPulse",
 ] as const satisfies readonly (keyof Settings)[];
 export type GameplayConfig = Partial<Pick<Settings, (typeof GAMEPLAY_KEYS)[number]>>;
 
@@ -133,6 +133,52 @@ export function deletePreset(id: string): void {
   const s = read();
   s.presets = s.presets.filter((p) => p.id !== id);
   write(s);
+  if (activePresetId() === id) setActivePreset(null);
+}
+
+/**
+ * Overwrites a custom preset's contents with the given look/settings, keeping
+ * its id, name, kind, category and favourite. Built-in presets can't be changed.
+ */
+export function updatePreset(id: string, look: Look, settings: Settings): Preset {
+  const p = read().presets.find((x) => x.id === id);
+  if (!p) throw new Error("Built-in presets can't be overwritten. Use Save as new instead.");
+  return savePreset({ id: p.id, name: p.name, kind: p.kind, category: p.category, favourite: p.favourite, ...(p.kind !== "gameplay" ? { look } : {}), ...(p.kind !== "theme" ? { gameplay: pickGameplay(settings) } : {}) });
+}
+
+// ---------- Active preset (the one last applied or saved) ----------
+const ACTIVE_KEY = "spotify-mania:active-preset";
+
+export function activePresetId(): string | null {
+  try {
+    return globalThis.localStorage?.getItem(ACTIVE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function setActivePreset(id: string | null): void {
+  try {
+    if (id) globalThis.localStorage?.setItem(ACTIVE_KEY, id);
+    else globalThis.localStorage?.removeItem(ACTIVE_KEY);
+  } catch {
+    /* not persisted */
+  }
+}
+
+export function activePreset(): Preset | null {
+  const id = activePresetId();
+  return id ? (listPresets().find((p) => p.id === id) ?? null) : null;
+}
+
+/** Stable comparison of a look, ignoring background image ids (images aren't part of shared presets). */
+const lookKey = (l: Look) => JSON.stringify({ ...sanitizeLook(l), global: { ...sanitizeLook(l).global, bg: { ...sanitizeLook(l).global.bg, imageId: null } } });
+
+/** True when the current look/settings differ from what the preset would set. */
+export function presetModified(p: Preset, look: Look, settings: Settings): boolean {
+  if (p.look && lookKey(p.look) !== lookKey(look)) return true;
+  if (p.gameplay) for (const [k, v] of Object.entries(p.gameplay)) if (JSON.stringify(settings[k as keyof Settings]) !== JSON.stringify(v)) return true;
+  return false;
 }
 
 export function renamePreset(id: string, name: string): void {

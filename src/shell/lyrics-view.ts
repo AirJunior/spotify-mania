@@ -52,6 +52,12 @@ function buildWords(p: HTMLElement, line: LyricLine): WordState | null {
 export function mountLyricsView(host: HTMLElement, source: PlaybackSource, mode: "page" | "compact", onSeek?: (ms: number) => void, hooks: LyricsViewHooks = {}): LyricsViewController {
   const root = el("div", { className: `sm-lyrics is-${mode}` });
   host.append(root);
+  if (mode === "compact") {
+    // In game the line follows the lyrics settings (mode and highlight colour).
+    const ls = getSettings();
+    root.dataset["mode"] = ls.lyricsMode;
+    root.style.setProperty("--ly-hl", ls.lyricsHighlight === "custom" ? ls.lyricsColor : ls.lyricsHighlight === "album" ? "var(--sm-art-tint, var(--sm-accent))" : "var(--sm-accent)");
+  }
   let lyrics: Lyrics | null = null;
   let uri: string | null = null;
   let lineEls: HTMLElement[] = [];

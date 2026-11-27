@@ -3,6 +3,7 @@
 declare module "node:test" {
   export function describe(name: string, fn: () => void): void;
   export function it(name: string, fn: () => void | Promise<void>): void;
+  export function before(fn: () => void | Promise<void>): void;
 }
 declare module "node:assert/strict" {
   interface Assert {
@@ -20,6 +21,7 @@ declare module "node:assert/strict" {
 }
 declare module "node:fs" {
   export function readFileSync(path: URL | string, encoding: "utf8"): string;
+  export function readFileSync(path: URL | string): Uint8Array;
   export function existsSync(path: URL | string): boolean;
 }
 declare module "node:vm" {

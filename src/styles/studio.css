@@ -334,3 +334,33 @@
   .sm-rail-label { display: none; }
   .sm-nav-item { padding-block: 6px 5px; }
 }
+
+/* Gameplay preview (settings-preview.ts): fills the pane; playfield sized and placed like the game. */
+.smania-preview { grid-template-rows: minmax(0, 1fr) auto; }
+.smania-preview-field { position: relative; min-height: 0; overflow: hidden; }
+.smania-preview-field > .smania-preview-stage { height: 100%; margin: 0 auto; transition: width 160ms ease, transform 200ms var(--sm-ease, ease); }
+.smania-preview-hud { position: absolute; top: 12px; right: 12px; display: grid; justify-items: end; gap: 2px; zoom: var(--hud-scale, 1); pointer-events: none; }
+.smania-preview-hud[hidden] { display: none; }
+.smania-preview-hud[data-side="left"] { right: auto; left: 12px; justify-items: start; }
+.smania-preview-hud[data-align="bottom"] { top: auto; bottom: 12px; }
+.smania-preview-hud[data-align="middle"] { top: 50%; translate: 0 -50%; }
+.smania-preview-score { font: 800 22px/1 var(--sm-play-font, var(--sm-display)); color: var(--sm-text); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); font-variant-numeric: tabular-nums; }
+.smania-preview-acc { font: 700 13px/1 var(--sm-display); color: var(--sm-muted); font-variant-numeric: tabular-nums; }
+.smania-preview-score[hidden], .smania-preview-acc[hidden] { display: none; }
+.sms-pv-game .smania-preview { height: 100%; }
+.sms-pv-game .smania-preview-stage { height: 100%; }
+.sms-pv-game > .sm-bg-layer { z-index: 0; }
+.sms-pv-game > .smania-preview { position: relative; z-index: 1; }
+
+/* Preset in use (header) and on its card. */
+.sms-presetbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 12px; font-size: 12px; }
+.sms-presetbar[hidden] { display: none; }
+.sms-presetbar-name { display: inline-flex; align-items: baseline; gap: 6px; font: 700 13px/1 var(--sm-display); color: var(--sm-text); }
+.sms-presetbar-k { font: 800 9px/1 var(--sm-ui); letter-spacing: 0.16em; text-transform: uppercase; color: var(--sm-muted); }
+.sms-presetbar-mod { color: var(--sm-accent); font-weight: 700; }
+.sms-presetbar-mod::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--sm-accent); box-shadow: 0 0 8px var(--sm-accent); vertical-align: 1px; }
+.sms-presetbar-ok { color: var(--sm-muted); }
+.sms-mini.is-accent { border-color: var(--sm-accent); color: var(--sm-accent); }
+.sms-mini:disabled { opacity: 0.45; cursor: not-allowed; }
+.sms-pcard.is-active { box-shadow: inset 0 0 0 2px var(--sm-accent); }
+.sms-inuse { margin-left: 8px; font: 800 10px/1 var(--sm-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--sm-accent); vertical-align: 2px; }

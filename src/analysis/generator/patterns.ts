@@ -80,7 +80,13 @@ export function patternLanes(family: PatternFamily, n: number, start: number, di
   }
 }
 
-export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number, beatMs: number): { notes: PlacedNote[]; families: Record<string, number>; motifReuse: number; dropped: number } {
+/** Which segment each one repeats, and the bar each segment starts on (for note-for-note copies). */
+export interface RepeatInfo {
+  of: (segment: number) => number | undefined;
+  barBase: (segment: number) => number;
+}
+
+export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number, beatMs: number, repeats?: RepeatInfo): { notes: PlacedNote[]; families: Record<string, number>; motifReuse: number; dropped: number; copied: number } {
   const notes: PlacedNote[] = [];
   const busyUntil = [-Infinity, -Infinity, -Infinity, -Infinity];
   const laneLast = [-Infinity, -Infinity, -Infinity, -Infinity];
@@ -94,6 +100,11 @@ export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number,
   const segMotifs = new Map<string, Motif>();
   const pastMotifs = new Map<string, Motif>();
   let curSeg = -1;
+  // Lanes used per segment by bar position, so a repeated section can copy them.
+  const memo = new Map<number, Map<string, number[]>>();
+  let tmpl: Map<string, number[]> | undefined;
+  let copied = 0;
+  const posKey = (e: NoteEvent) => `${e.slot.bar - (repeats?.barBase(e.slot.segment) ?? 0)}|${e.slot.barPos}`;
 
   const free = (l: number, t: number) => busyUntil[l]! <= t - 40 && t - laneLast[l]! >= p.jackMinMs;
   const fallbackOrder = (l: number) => [l, l ^ 1, crossPartner(l), 3 - l, 0, 1, 2, 3];
@@ -108,6 +119,11 @@ export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number,
       busyUntil[lane] = e.holdEnd;
     }
     laneLast[lane] = n.end ?? t;
+    if (repeats && e.slot.barPos) {
+      const m = memo.get(e.slot.segment) ?? memo.set(e.slot.segment, new Map()).get(e.slot.segment)!;
+      const k = posKey(e);
+      m.set(k, [...(m.get(k) ?? []), lane]);
+    }
     notes.push(n);
     families[family] = (families[family] ?? 0) + 1;
   };
@@ -167,6 +183,19 @@ export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number,
       for (const [k, m] of segMotifs) pastMotifs.set(k, m);
       segMotifs.clear();
       curSeg = e.slot.segment;
+      const of = repeats?.of(curSeg);
+      tmpl = of !== undefined ? memo.get(of) : undefined;
+    }
+    // Repeated section: same rhythm position → same lanes as the first time.
+    const want = tmpl?.get(posKey(e));
+    if (want && want.length === e.size && want.every((l) => free(l, e.t)) && !(want.length === 1 && want[0] === prevLane && e.t - prevT < p.jackMinMs)) {
+      for (const l of want) put(e.t, l, e, e.size > 1 ? "chord" : "walk");
+      prevLane = want[0]!;
+      prevT = e.t;
+      prevPitch = e.slot.onset?.pitch ?? prevPitch;
+      copied++;
+      i++;
+      continue;
     }
     // Find an evenly spaced run of single notes in this phrase.
     let j = i + 1;
@@ -234,5 +263,5 @@ export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number,
     prevT = run[run.length - 1]!.t;
     i = j;
   }
-  return { notes, families, motifReuse, dropped };
+  return { notes, families, motifReuse, dropped, copied };
 }

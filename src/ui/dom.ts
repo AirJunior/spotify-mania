@@ -28,3 +28,20 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   }
   return node;
 }
+
+/**
+ * Scrolls `target` to the top of its nearest scrollable ancestor only.
+ * (Element.scrollIntoView also scrolls every outer container, including
+ * overflow-hidden ones, which shifts the whole client out of place.)
+ */
+export function scrollToInContainer(target: HTMLElement, offset = 12, smooth = true): void {
+  let box: HTMLElement | null = target.parentElement;
+  while (box) {
+    const oy = getComputedStyle(box).overflowY;
+    if ((oy === "auto" || oy === "scroll") && box.scrollHeight > box.clientHeight) break;
+    box = box.parentElement;
+  }
+  if (!box) return;
+  const top = target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - offset;
+  box.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
+}

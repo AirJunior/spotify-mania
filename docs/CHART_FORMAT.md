@@ -38,7 +38,7 @@ format can grow without breaking older files.
 | `id` | Chart identifier, unique in your library (required). |
 | `meta.trackId` | Song identifier: `spotify:track:…`, `file:<fingerprint>` (local audio), `synthetic:…`, or `null`. Charts with the same `trackId` are difficulties of one song. |
 | `meta.difficulty` | Name; the standard set is Beginner, Easy, Normal, Hard, Expert. Other names are allowed. |
-| `meta.level` | Difficulty rating, roughly 1–10 (0–20 accepted). |
+| `meta.level` | Difficulty estimate, roughly 1–10 (0–20 accepted). Kept for compatibility; the app shows a **star rating** computed from the notes instead (see below), so `level` never needs to be accurate. |
 | `meta.source` | `builtin`, `editor`, `import`, `user`, `audio-file`, `spotify-analysis` or `synthetic`. |
 | `meta.generated` | `true` when the automatic generator placed the notes. Generated charts also carry `meta.generator` (name, version, parameters, analysis summary). |
 | `meta.audio` | For `audio-file` charts: the file's name, size and duration. Only this fingerprint is stored, never the audio. |
@@ -105,6 +105,10 @@ from librosa (ISC licence) to TypeScript; there are no runtime dependencies.
    many chords, long gaps in active music, and lane imbalance (by mirroring
    whole phrases). It prefers moving notes to deleting them. Every fix is
    counted in `meta.generator.params.qc`.
+
+**Star rating.** The app rates every chart from its notes alone (src/charts/rating.ts), so built-in, generated and imported charts are rated the same way and nothing in the file can change the number. It follows osu!mania's classic strain model: each note adds strain to its own column (decaying fast, so jacks build up) and to an overall strain (decaying slower, so sustained density builds up), with bonuses around held notes; the hardest 400 ms sections dominate (weights 1, 0.9, 0.81, …). Ratings compare charts within spotify!mania, not with osu!.
+
+**Generator version 3** (`meta.generator.version`). For Spotify songs it adds a melodic contour from Spotify's per-segment pitch data (lanes follow the melody), detects repeated sections (a second chorus copies the first one's rhythm and lanes; `params.repeatCopies` counts the copied notes), merges sustained notes split across analysis segments into holds, and takes bar length from the real bars (3/4 as well as 4/4). For audio files, beats, bars and melody notes come from two neural models (Beat This!, Basic Pitch) when they load; `meta.generator.analysis.method` then ends in `+beat-this-small+basic-pitch`. Charts from older versions can be rebuilt from the Charts screen.
 
 Difficulty changes several things together: grid depth (Beginner beats, Easy
 eighths, Normal and up sixteenths or triplets), density, minimum gaps, run

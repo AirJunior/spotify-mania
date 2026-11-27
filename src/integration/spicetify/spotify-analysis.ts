@@ -32,19 +32,37 @@ export function rhythmFromSpotifyAnalysis(raw: unknown): RhythmAnalysis | null {
   const aMax = Math.max(...attacks, 1);
 
   // Onset strength: attack size (loudness_max − loudness_start) × confidence.
-  const raws = segments.map((s) => Math.max(0, num(s["loudness_max"]) - num(s["loudness_start"])) * (0.5 + 0.5 * num(s["confidence"], 0.5)));
+  const jump = (s: Rec) => Math.max(0, num(s["loudness_max"]) - num(s["loudness_start"]));
+  const raws = segments.map((s) => jump(s) * (0.5 + 0.5 * num(s["confidence"], 0.5)));
   const maxRaw = Math.max(...raws, 1e-6);
+  const chroma = segments.map(chromaOf);
+  const contour = melodicContour(segments, chroma);
   const onsets: Onset[] = segments.map((s, i) => {
     const perc = (attacks[i]! - aMin) / (aMax - aMin || 1);
+    const start = num(s["start"]) * 1000;
     const dur = num(s["duration"]) * 1000;
+    // Sustain: a soft-attack segment held through following segments that keep its
+    // harmony and don't re-attack (Spotify often splits one long note into several).
+    let sustain = 0;
+    if (perc < 0.55) {
+      let end = start + dur;
+      for (let j = i + 1; j < segments.length && chroma[i] && chroma[j]; j++) {
+        const sj = segments[j]!;
+        if (jump(sj) >= 5 || cosine(chroma[i]!, chroma[j]!) < 0.8) break;
+        const e = (num(sj["start"]) + num(sj["duration"])) * 1000;
+        if (e - start > 2500) break;
+        end = e;
+      }
+      if (end - start >= 250) sustain = (end - start) * (end > start + dur ? 0.9 : 0.85);
+    }
     return {
-      t: Math.round(num(s["start"]) * 1000),
+      t: Math.round(start),
       strength: Math.min(1, raws[i]! / maxRaw),
       band: bandOf(bright[i]!),
       perc,
-      pitch: rank(bright[i]!),
-      // Long, soft-attack segments read as sustained notes.
-      sustain: perc < 0.5 && dur >= 250 ? dur * 0.85 : 0,
+      // Register: the melody's contour from the pitch profile when there is one, brightness otherwise.
+      pitch: contour ? 0.75 * contour[i]! + 0.25 * rank(bright[i]!) : rank(bright[i]!),
+      sustain,
     };
   });
 
@@ -76,11 +94,47 @@ export function rhythmFromSpotifyAnalysis(raw: unknown): RhythmAnalysis | null {
   const louds = sectionsRaw.map((s) => num(s["loudness"], -20));
   const lMin = Math.min(...louds);
   const lMax = Math.max(...louds);
-  const sections: Segment[] = sectionsRaw.map((s, i) => ({
-    start: Math.round(num(s["start"]) * 1000),
-    end: Math.round((num(s["start"]) + num(s["duration"])) * 1000),
-    intensity: lMax > lMin ? 0.15 + (0.85 * (louds[i]! - lMin)) / (lMax - lMin) : 0.7,
-  }));
+  // Busyness: strong attacks per second, so a loud-but-sparse bridge isn't charted like a dense chorus.
+  const busy = sectionsRaw.map((s) => {
+    const a = num(s["start"]) * 1000;
+    const b = a + num(s["duration"]) * 1000;
+    return onsets.filter((o) => o.t >= a && o.t < b && o.strength >= 0.25).length / Math.max(1, (b - a) / 1000);
+  });
+  const bMax = Math.max(...busy, 1e-6);
+  const secChroma = sectionsRaw.map((s) => {
+    const a = num(s["start"]) * 1000;
+    const b = a + num(s["duration"]) * 1000;
+    const sum: number[] = new Array(12).fill(0);
+    onsets.forEach((o, i) => {
+      if (o.t >= a && o.t < b && chroma[i]) for (let k = 0; k < 12; k++) sum[k]! += chroma[i]![k]!;
+    });
+    return sum.some((x) => x > 0) ? sum : null;
+  });
+  const sections: Segment[] = [];
+  sectionsRaw.forEach((s, i) => {
+    const loud = lMax > lMin ? (louds[i]! - lMin) / (lMax - lMin) : 0.65;
+    const seg: Segment = {
+      start: Math.round(num(s["start"]) * 1000),
+      end: Math.round((num(s["start"]) + num(s["duration"])) * 1000),
+      intensity: 0.15 + 0.85 * (0.7 * loud + 0.3 * (busy[i]! / bMax)),
+    };
+    // A repeat (second chorus, returning verse): same harmony, loudness, length and key.
+    const dur = num(s["duration"]);
+    for (let k = 0; k < i && dur >= 6; k++) {
+      const o = sectionsRaw[k]!;
+      const keysKnown = num(s["key_confidence"]) > 0.3 && num(o["key_confidence"]) > 0.3;
+      if (
+        secChroma[i] && secChroma[k] && cosine(secChroma[i]!, secChroma[k]!) > 0.95 &&
+        Math.abs(louds[i]! - louds[k]!) < 2.5 &&
+        dur / Math.max(0.1, num(o["duration"])) > 0.75 && dur / Math.max(0.1, num(o["duration"])) < 1.33 &&
+        (!keysKnown || num(s["key"], -1) === num(o["key"], -2))
+      ) {
+        seg.repeatOf = sections[k]!.repeatOf ?? k; // always point at the first occurrence
+        break;
+      }
+    }
+    sections.push(seg);
+  });
 
   const tempo = num(track["tempo"], 0);
   return {
@@ -95,4 +149,68 @@ export function rhythmFromSpotifyAnalysis(raw: unknown): RhythmAnalysis | null {
     ...(sections.length ? { segments: sections } : {}),
     method: "spotify-audio-analysis",
   };
+}
+
+/** A segment's 12-bin pitch profile (Spotify's `pitches`), or null when missing. */
+function chromaOf(s: Rec): number[] | null {
+  const p = s["pitches"];
+  if (!Array.isArray(p) || p.length !== 12) return null;
+  const v = p.map((x) => num(x));
+  return v.some((x) => x > 0) ? v : null;
+}
+
+function cosine(a: number[], b: number[]): number {
+  let ab = 0;
+  let aa = 0;
+  let bb = 0;
+  for (let i = 0; i < a.length; i++) {
+    ab += a[i]! * b[i]!;
+    aa += a[i]! * a[i]!;
+    bb += b[i]! * b[i]!;
+  }
+  return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
+}
+
+/**
+ * Melodic contour, 0 (low) – 1 (high), from the dominant pitch class of each
+ * clearly tonal segment. Each step is the shortest interval between pitch
+ * classes (so B→C is up a semitone, not down eleven); the running height is
+ * then scaled within a few seconds around each segment, so lanes follow the
+ * melody's local rises and falls. Octaves are unknown: this is shape, not pitch.
+ */
+export function melodicContour(segments: Rec[], chroma: (number[] | null)[]): number[] | null {
+  if (!chroma.some(Boolean)) return null;
+  const height: number[] = [];
+  let h = 0;
+  let prev = -1;
+  for (const c of chroma) {
+    if (c) {
+      const max = Math.max(...c);
+      const mean = c.reduce((x, y) => x + y, 0) / 12;
+      const pc = c.indexOf(max);
+      // Noise and drums have flat profiles; only clearly tonal segments move the line.
+      if (max > 0 && mean / max < 0.5) {
+        if (prev >= 0) {
+          const d = ((pc - prev + 18) % 12) - 6;
+          if (Math.abs(d) < 6) h += d;
+        }
+        prev = pc;
+      }
+    }
+    height.push(h);
+  }
+  const times = segments.map((s) => num(s["start"]) * 1000);
+  const out: number[] = [];
+  let lo = 0;
+  let hi = 0;
+  for (let i = 0; i < height.length; i++) {
+    while (times[lo]! < times[i]! - 6000) lo++;
+    while (hi + 1 < height.length && times[hi + 1]! <= times[i]! + 6000) hi++;
+    let mn = Infinity;
+    let mx = -Infinity;
+    for (let k = lo; k <= hi; k++) (mn = Math.min(mn, height[k]!)), (mx = Math.max(mx, height[k]!));
+    const range = Math.max(5, mx - mn);
+    out.push(Math.max(0, Math.min(1, 0.5 + (height[i]! - (mx + mn) / 2) / range)));
+  }
+  return out;
 }

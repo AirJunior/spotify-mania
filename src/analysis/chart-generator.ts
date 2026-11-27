@@ -30,7 +30,7 @@ import { buildSlots, segmenting, selectNotes, shapeEvents } from "./generator/rh
 import { energyAt, type RhythmAnalysis } from "./rhythm.ts";
 
 export { PROFILES };
-export const GENERATOR = { name: "smania-autogen", version: "2" } as const;
+export const GENERATOR = { name: "smania-autogen", version: "3" } as const;
 
 export interface SongInfo {
   trackId: string | null;
@@ -59,7 +59,9 @@ export function generateChart(a: RhythmAnalysis, difficulty: DifficultyName, son
   const { slots, gridded, beatMs } = buildSlots(a, seg);
   const chosen = selectNotes(slots, seg, p, opts.densityScale ?? 1);
   const events = shapeEvents(chosen, seg, p, rand);
-  const placed = assignLanes(events, p, rand, beatMs);
+  const barBase = new Map<number, number>();
+  for (const s of slots) barBase.set(s.segment, Math.min(barBase.get(s.segment) ?? Infinity, s.bar));
+  const placed = assignLanes(events, p, rand, beatMs, { of: (si) => seg.segments[si]?.repeatOf, barBase: (si) => barBase.get(si) ?? 0 });
   const { notes: refined, report } = refine(placed.notes, p, { slots, beatMs, energy: (t) => energyAt(a, t) });
 
   const durationMs = Math.max(1, Math.ceil(a.durationMs));
@@ -93,7 +95,7 @@ export function generateChart(a: RhythmAnalysis, difficulty: DifficultyName, son
       generator: {
         name: GENERATOR.name,
         version: GENERATOR.version,
-        params: { seed, gridded, densityScale: opts.densityScale ?? 1, families: placed.families, motifReuse: placed.motifReuse, dropped: placed.dropped, qc: report },
+        params: { seed, gridded, densityScale: opts.densityScale ?? 1, families: placed.families, motifReuse: placed.motifReuse, repeatCopies: placed.copied, dropped: placed.dropped, qc: report },
         analysis: { bpm: a.bpm, bpmConfidence: Math.round(a.bpmConfidence * 100) / 100, onsets: a.onsets.length, method: a.method },
       },
       ...(song.audio ? { audio: song.audio } : {}),

@@ -32,6 +32,8 @@ export interface Settings {
   playfieldX: number;
   /** Size of the score and song panels beside the playfield. */
   hudScale: number;
+  /** Size of the in-game now-playing panel (artwork, title, lyrics). */
+  nowPlayingScale: number;
   heightRatio: number;
   laneOpacity: number;
   noteScale: number;
@@ -118,6 +120,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   hitLine: 0.14,
   playfieldX: 0,
   hudScale: 1,
+  nowPlayingScale: 1,
   heightRatio: 1,
   laneOpacity: 0.92,
   noteScale: 1,
@@ -186,6 +189,7 @@ export const LIMITS = {
   hitLine: [0.06, 0.4],
   playfieldX: [-1, 1],
   hudScale: [0.7, 1.4],
+  nowPlayingScale: [0.6, 1.8],
   judgementY: [0.15, 0.85],
   comboY: [0.1, 0.85],
   judgementX: [-1, 1],
@@ -206,7 +210,7 @@ export const LIMITS = {
 export const CATEGORIES: Record<string, (keyof Settings)[]> = {
   gameplay: ["scrollSpeed", "windows", "countdownMs", "practiceRate"],
   timing: ["audioOffsetMs", "visualOffsetMs"],
-  playfield: ["laneGap", "hitLine", "playfieldX", "hudScale", "laneWidth", "heightRatio", "laneOpacity", "noteScale", "noteSkin", "holdStyle", "laneBackgrounds"],
+  playfield: ["laneGap", "hitLine", "playfieldX", "hudScale", "nowPlayingScale", "laneWidth", "heightRatio", "laneOpacity", "noteScale", "noteSkin", "holdStyle", "laneBackgrounds"],
   effects: ["effects", "hitEffects", "particles", "glow", "showJudgement", "showOffset", "showCombo", "showScore", "showAccuracy", "judgementScale", "judgementY", "comboY", "judgementX", "comboX", "scoreSide", "scoreAlign", "beatPulse"],
   appearance: ["bootScreen", "albumTint", "theme", "accent", "laneStyle", "backgroundIntensity", "uiScale"],
   controls: ["bindings"],
@@ -253,6 +257,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     hitLine: clamp(r.hitLine, LIMITS.hitLine, d.hitLine),
     playfieldX: clamp(r.playfieldX, LIMITS.playfieldX, d.playfieldX),
     hudScale: clamp(r.hudScale, LIMITS.hudScale, d.hudScale),
+    nowPlayingScale: clamp(r.nowPlayingScale, LIMITS.nowPlayingScale, d.nowPlayingScale),
     heightRatio: clamp(r.heightRatio, LIMITS.heightRatio, d.heightRatio),
     laneOpacity: clamp(r.laneOpacity, LIMITS.laneOpacity, d.laneOpacity),
     noteScale: clamp(r.noteScale, LIMITS.noteScale, d.noteScale),

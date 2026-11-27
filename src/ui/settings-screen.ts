@@ -14,7 +14,7 @@ import {
   sanitizeSettings,
   type Settings,
 } from "../settings/settings.ts";
-import { el } from "./dom.ts";
+import { el, scrollToInContainer } from "./dom.ts";
 import { mountPreview } from "./settings-preview.ts";
 
 export interface SettingsContext {
@@ -220,7 +220,10 @@ export function mountSettingsScreen(c: HTMLElement, ctx: SettingsContext): () =>
     { className: "smania-set-nav", "aria-label": "Settings sections" },
     ...SECTIONS.map(({ id, title }) => {
       const b = el("button", { type: "button", className: "smania-chip-btn" }, title);
-      b.addEventListener("click", () => c.querySelector(`#smania-set-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      b.addEventListener("click", () => {
+        const sec = c.querySelector<HTMLElement>(`#smania-set-${id}`);
+        if (sec) scrollToInContainer(sec);
+      });
       return b;
     }),
   );

@@ -57,7 +57,7 @@ Spotify** simply leaves the app.
 | --- | --- | --- |
 | Library, playlists or search empty or erroring | A Spotify update changed an internal interface spotify!mania uses (they're undocumented) | Diagnostics → Environment shows which ones are missing. Check for a spotify!mania update; meanwhile Classic Spotify works normally |
 | "Generate charts" says no analysis is available | Spotify's internal audio-analysis endpoint returned nothing for this track (common for local files, podcasts, some regions and tracks) | Use **Charts → Generate from audio file** with your own copy of the song, or play the built-in charts |
-| Hover previews silent | Not every track has a preview, or previews are set to "When paused" while music plays | Settings → Music → Hover previews |
+| Song previews silent | Not every track has a preview, or previews are set to "When paused" while music plays. In song select the preview starts about half a second after a song is selected (scrolling past songs plays nothing) | Settings → Music → Hover previews |
 | Lyrics say "No lyrics found" | LRCLIB (a free community database) has no lyrics for this song, or none that are time-synced | Nothing to fix. Other songs will work |
 | Playlist shows fewer songs than in Spotify | Items that aren't Spotify tracks (local files, podcast episodes) are skipped; very large lists stop at 10,000 songs. Unplayable tracks are shown greyed out | Expected |
 

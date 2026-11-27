@@ -18,7 +18,7 @@ import { playfieldConfig } from "./appearance.ts";
 import type { Settings } from "../settings/settings.ts";
 import { el } from "./dom.ts";
 import { mountSongInfo } from "./song-info.ts";
-import { bestScore, recordScore } from "./best-scores.ts";
+import { bestScore, recordRun, type PbOutcome } from "./best-scores.ts";
 import { mountBackground } from "../customize/backgrounds.ts";
 
 export interface RunResult {
@@ -40,6 +40,8 @@ export interface RunResult {
   late: number;
   /** True when the song ended before the chart did. */
   endedEarly: boolean;
+  /** Personal-best comparison (null when the run doesn't count: practice, slowed down, ended early). */
+  pb: PbOutcome | null;
 }
 
 export interface GameScreenOptions {
@@ -91,6 +93,10 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   const pauseChip = el("div", { className: "smania-chip is-paused", hidden: true }, "Paused");
   const songInfoHost = el("div", { className: "smania-hud-song" });
   const lyricsHost = el("div", { className: "smania-hud-lyrics" });
+  const setNowPlayingSize = (v: number) => {
+    for (const h of [songInfoHost, lyricsHost]) h.style.setProperty("zoom", String(v));
+  };
+  setNowPlayingSize(settings.nowPlayingScale);
 
   // ---- Overlay ----
   const stage = el("div", { className: "smania-stage" });
@@ -99,8 +105,10 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   const ovActions = el("div", { className: "smania-pause-actions" });
   const ovHint = el("div", { className: "smania-pause-hint" });
   const ovOptions = el("div", { className: "smania-pause-options", hidden: true });
-  const overlayEl = el("div", { className: "smania-pause", hidden: true, role: "dialog", "aria-live": "polite" }, ovTitle, ovMsg, ovActions, ovOptions, ovHint);
-  const stageWrap = el("div", { className: "smania-stage-wrap" }, stage, overlayEl);
+  const ovKicker = el("div", { className: "smania-pause-kicker" }, spotify ? `${spotify.track.title} · ${chart.meta.difficulty}` : chart.meta.title);
+  const ovMain = el("div", { className: "smania-pause-main" }, el("div", { className: "smania-pause-lanes", "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("i")), ovKicker, ovTitle, ovMsg, ovActions, ovHint);
+  const overlayEl = el("div", { className: "smania-pause", hidden: true, role: "dialog", "aria-live": "polite" }, el("div", { className: "smania-pause-card" }, ovMain, ovOptions));
+  const stageWrap = el("div", { className: "smania-stage-wrap" }, stage);
   const sideRoom = Math.abs(settings.judgementX) > 0.25 || Math.abs(settings.comboX) > 0.25 ? SIDE_TEXT_ROOM * 2 : 0;
   stageWrap.style.setProperty("--pf-width", `${settings.laneWidth * 4 + settings.laneGap * 3 + 8 + sideRoom}px`);
 
@@ -137,6 +145,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
           ...countRow("Holds", holdsEl),
         ),
       ),
+      overlayEl,
     ),
   );
   const unmountSong = spotify ? mountSongInfo(songInfoHost, spotify.source) : null;
@@ -149,7 +158,9 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   const an = chart.meta.generator?.analysis;
   if (!an || an.bpmConfidence >= 0.6) renderer.setBeats(chart.timing.bpm ?? [], chart.timing.offsetMs);
   const motion = settings.effects === "full" && !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const prevBest = practice ? 0 : bestScore(chart.id);
+  const pbEligible = !practice && rate === 1;
+  const prevBest = pbEligible ? bestScore(chart) : 0;
+  let pb: PbOutcome | null = null;
   let shownBest = false;
   let lastScore = 0;
   let lastAcc = 1;
@@ -208,8 +219,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       syncStats.jumps++;
       // The song looped (repeat one) or skipped after the chart was done: that is the end, not an interruption.
       if (chartDone()) {
-        endedEarly = true;
-        game.end(perf);
+        musicEnded(perf);
         return;
       }
       if (game.phase === "playing") {
@@ -223,6 +233,15 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   let lastSongTime = -Infinity;
   /** True once every note has passed (allowing 1.5 s), so the music moving on ends the run normally. */
   const chartDone = () => lastSongTime >= game.session.lastNoteEnd - 1500;
+  /**
+   * The music finished (or moved on) and ended the run. It only ended *early* if
+   * notes were still unplayed; those count as misses, so the score stays honest
+   * and the run still counts toward personal bests.
+   */
+  const musicEnded = (perf: number) => {
+    endedEarly = !game.session.complete;
+    game.end(perf);
+  };
 
   const loop = new FrameLoop((now) => {
     if (sync && spotify && !interrupted) {
@@ -306,6 +325,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       early: sc.early,
       late: sc.late,
       endedEarly,
+      pb,
     };
   }
 
@@ -339,6 +359,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     ovActions.replaceChildren(...actions);
     ovHint.textContent = hint;
     ovOptions.hidden = !(kind === "paused" || kind === "spotify-paused");
+    overlayEl.classList.toggle("has-options", !ovOptions.hidden);
     if (!ovOptions.hidden) syncOptions();
     actions[0]?.focus({ preventScroll: true });
   }
@@ -355,7 +376,8 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     renderer.draw(game, now);
     updateHud(now);
     if (phase === "finished") {
-      if (!practice && !endedEarly && !interrupted) recordScore(chart.id, game.session.score.score);
+      const sc = game.session.score;
+      if (pbEligible && !interrupted) pb = recordRun(chart, { score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, grade: grade(sc.accuracy), fullCombo: sc.fullCombo });
       finishTimer = setTimeout(() => o.onFinish(result()), RESULTS_DELAY_MS);
     }
   }
@@ -417,7 +439,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   }
 
   // ---- Pause menu options: apply to this run immediately and save for the next ----
-  const live = { scrollSpeed: settings.scrollSpeed, visualOffsetMs: settings.visualOffsetMs, effects: settings.effects, showLyricsInGame: settings.showLyricsInGame };
+  const live = { scrollSpeed: settings.scrollSpeed, visualOffsetMs: settings.visualOffsetMs, effects: settings.effects, showLyricsInGame: settings.showLyricsInGame, nowPlayingScale: settings.nowPlayingScale };
   const save = (patch: Partial<Settings>) => o.onSettingsChange?.(patch);
   const optRow = (label: string, control: HTMLElement, out?: HTMLElement) => el("label", { className: "smania-po-row" }, el("span", null, label), control, out ?? "");
   const volSource = spotify?.source.setVolume ? spotify.source : null;
@@ -444,6 +466,14 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     offsetOut.textContent = `${live.visualOffsetMs > 0 ? "+" : ""}${live.visualOffsetMs} ms`;
     renderer.draw(game, performance.now());
     save({ visualOffsetMs: live.visualOffsetMs });
+  });
+  const np = el("input", { type: "range", min: 0.6, max: 1.8, step: 0.05, "aria-label": "Now playing size" });
+  const npOut = el("output");
+  np.addEventListener("input", () => {
+    live.nowPlayingScale = Number(np.value);
+    setNowPlayingSize(live.nowPlayingScale);
+    npOut.textContent = `${Math.round(live.nowPlayingScale * 100)}%`;
+    save({ nowPlayingScale: live.nowPlayingScale });
   });
   const fx = el("div", { className: "smania-segs", role: "group", "aria-label": "Effects" });
   const fxButtons = (["full", "reduced", "off"] as const).map((v) => {
@@ -472,6 +502,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     optRow("Visual offset", offset, offsetOut),
     optRow("Effects", fx),
     spotify && o.mountLyrics ? optRow("Lyrics", lyr) : "",
+    spotify ? optRow("Now playing", np, npOut) : "",
     o.onStudio ? studioRow() : "",
   );
   function studioRow(): HTMLElement {
@@ -495,6 +526,8 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     const v = volSource?.volume?.() ?? 1;
     vol.value = String(v);
     volOut.textContent = `${Math.round(v * 100)}%`;
+    np.value = String(live.nowPlayingScale);
+    npOut.textContent = `${Math.round(live.nowPlayingScale * 100)}%`;
     speed.value = String(live.scrollSpeed);
     speedOut.textContent = live.scrollSpeed.toFixed(1);
     offset.value = String(live.visualOffsetMs);
@@ -518,8 +551,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       if (e.track?.uri === spotify.track.uri) return;
       // Ended naturally, or moved on (crossfade, next in playlist) once the chart was essentially done.
       if (startedPlayback && e.previous?.uri === spotify.track.uri && (e.previousEndedNaturally || chartDone())) {
-        endedEarly = true; // the song ended before the chart
-        game.end(now);
+        musicEnded(now);
         return;
       }
       interrupted = true;
@@ -533,8 +565,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       if (!e.playing) {
         const dur = s.track?.durationMs ?? 0;
         if ((dur > 0 && positionAt(s, now) >= dur - 2500) || chartDone()) {
-          endedEarly = true;
-          game.end(now);
+          musicEnded(now);
           return;
         }
         if (game.phase === "playing" || game.phase === "countdown") {

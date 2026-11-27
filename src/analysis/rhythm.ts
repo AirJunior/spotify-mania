@@ -35,6 +35,8 @@ export interface Segment {
   end: number;
   /** Relative intensity within the song, 0–1. */
   intensity: number;
+  /** Index of an earlier segment this one repeats (e.g. a second chorus); charted the same way. */
+  repeatOf?: number;
 }
 
 /** Shared input of the chart generator (from local audio or Spotify's analysis). */

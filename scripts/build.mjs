@@ -4,7 +4,7 @@
 //   style.css     injected by Spicetify when the app's route loads
 //   manifest.json name + sidebar icons
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 export const APP_ID = "spotify-mania";
@@ -52,3 +52,15 @@ mkdirSync(themeDir, { recursive: true });
 await build({ ...common, entryPoints: [`${root}src/theme/entry-theme.ts`], outfile: `${themeDir}/theme.js`, format: "iife" });
 for (const f of ["user.css", "color.ini"]) copyFileSync(`${root}theme/SpotifyMania/${f}`, `${themeDir}/${f}`);
 console.log(`Built ${themeDir}`);
+
+// Optional neural models for audio-file charts (models/README.md), loaded on demand from
+// "smania-ml/". Spicetify copies a theme's assets/ folder into Spotify's xpui root.
+const mlDirs = [`${themeDir}/assets/smania-ml`, `${standaloneDir}/smania-ml`];
+for (const dir of mlDirs) {
+  mkdirSync(dir, { recursive: true });
+  await build({ ...common, logLevel: "warning", entryPoints: [`${root}src/analysis/ml/ml-entry.ts`], outfile: `${dir}/ml.mjs`, format: "esm" });
+  for (const f of ["ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs"]) copyFileSync(`${root}node_modules/onnxruntime-web/dist/${f}`, `${dir}/${f}`);
+  for (const f of ["beat_this_small.onnx", "basic_pitch_nmp.onnx"]) copyFileSync(`${root}models/${f}`, `${dir}/${f}`);
+  cpSync(`${root}models/licenses`, `${dir}/licenses`, { recursive: true });
+}
+console.log(`Built model bundle in ${mlDirs.join(", ")}`);

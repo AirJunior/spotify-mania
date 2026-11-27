@@ -12,6 +12,8 @@ import { el } from "../dom.ts";
 import type { GameAppOptions } from "../game-app.ts";
 import type { RunResult } from "../game-screen.ts";
 import type { BrowseState } from "../library-controls.ts";
+import type { LocalBrowseState } from "./local-browser.ts";
+import { artFor, rememberArt } from "../art-cache.ts";
 
 /** One row on the song wheel: a song with zero or more charts (difficulties). */
 export interface Entry {
@@ -45,6 +47,10 @@ export interface SelectState {
   libLoading: Promise<void> | null;
   /** Filter, sort, view (remembered) and search. */
   lib: BrowseState;
+  /** Local Charts browser: sort, folders, filters (remembered). */
+  local: LocalBrowseState;
+  /** Expanded song in Local Charts (folder + song key), or null. */
+  localSong: string | null;
 }
 
 export interface AppContext {
@@ -88,22 +94,50 @@ export const groupEntry = (g: SongGroup): Entry => ({
   title: g.title,
   artists: g.artist,
   album: `${g.records.length} chart${g.records.length === 1 ? "" : "s"} · ${[...new Set(g.records.map((r) => KIND_LABELS[r.kind]))].join(", ")}`,
-  artUrl: null,
+  artUrl: artFor(g.trackId),
   durationMs: Math.max(...g.records.map((r) => r.chart.meta.durationMs)),
   charts: g.records,
   trackUri: g.trackId,
 });
 
-export const trackEntry = (t: LibraryTrack, charts: ChartRecord[]): Entry => ({
+export const trackEntry = (t: LibraryTrack, charts: ChartRecord[]): Entry => (rememberArt(t.uri, t.artUrl), {
   key: t.uri,
   title: t.title,
   artists: t.artists,
   album: t.album,
-  artUrl: t.artUrl,
+  artUrl: t.artUrl ?? artFor(t.uri),
   durationMs: t.durationMs,
   charts: charts.filter((r) => r.chart.meta.trackId === t.uri),
   trackUri: t.uri,
 });
+
+export const LOCAL_PREFS = "spotify-mania:local-browser";
+
+/** Local Charts browser preferences, validated (bad or missing values fall back). */
+export function loadLocalPrefs(): LocalBrowseState {
+  let r: Record<string, unknown> = {};
+  try {
+    r = (JSON.parse(globalThis.localStorage?.getItem(LOCAL_PREFS) ?? "{}") as Record<string, unknown>) ?? {};
+  } catch {
+    /* defaults */
+  }
+  const one = <T extends string>(v: unknown, ok: readonly T[], d: T): T => (ok.includes(v as T) ? (v as T) : d);
+  return {
+    sort: one(r["sort"], ["title", "artist", "stars", "added", "played"] as const, "title"),
+    group: one(r["group"], ["none", "artist", "source", "stars"] as const, "none"),
+    kind: one(r["kind"], ["all", "built-in", "generated", "authored"] as const, "all"),
+    stars: one(r["stars"], ["any", "0-2", "2-3.5", "3.5-5", "5+"] as const, "any"),
+    collapsed: new Set(Array.isArray(r["collapsed"]) ? (r["collapsed"] as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 500) : []),
+  };
+}
+
+export function saveLocalPrefs(st: LocalBrowseState): void {
+  try {
+    globalThis.localStorage?.setItem(LOCAL_PREFS, JSON.stringify({ ...st, collapsed: [...st.collapsed] }));
+  } catch {
+    /* not persisted */
+  }
+}
 
 /** Album art, or a lettered sleeve when there is none. */
 export function art(entry: Entry | null, className: string): HTMLElement {

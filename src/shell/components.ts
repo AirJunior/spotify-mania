@@ -11,6 +11,8 @@ export interface ShellCtx {
   router: Router;
   /** The unified gameplay launch: song select on this list, focused on a track. */
   playInMania(listName: string, tracks: CatTrack[], focusUri?: string, contextUri?: string): void;
+  /** Song select on Local Charts, optionally focused on one chart. */
+  openLocalCharts(chartId?: string): void;
   listen(uri: string, contextUri?: string): void;
   enqueue(uri: string): void;
   /** Number of local charts for a track. */

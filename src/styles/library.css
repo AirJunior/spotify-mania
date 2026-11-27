@@ -439,3 +439,120 @@
 .smania-insp-legend .is-bar::before { background: rgba(255,255,255,0.4); }
 .smania-insp-legend .is-phrase::before { background: #7fc8ff; }
 .smania-insp-legend .smania-btn { padding: 3px 9px 2px; font-size: 14px; }
+
+/* ---------- Charts screen: collapsible songs, selection and bulk delete ---------- */
+.smania-charts-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--sm-surface-2) 70%, transparent); }
+.smania-charts-tools .smania-btn { font-size: 13px; padding: 7px 11px 5px; }
+.smania-charts-selall { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--sm-muted); margin-right: 6px; cursor: pointer; }
+.smania-charts-spacer { flex: 1; }
+.smania-charts-sort { font: 600 13px/1 var(--sm-ui); color: var(--sm-text); background: var(--sm-surface-2); border: 1px solid var(--sm-line); border-radius: 7px; padding: 7px 8px; }
+.smania-charts input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--sm-accent); cursor: pointer; }
+.smania-charts input[type="checkbox"]:disabled { opacity: 0.25; cursor: default; }
+.smania-charts-list { gap: 6px; }
+.smania-chart-group { border-radius: 10px; background: color-mix(in srgb, var(--sm-surface) 70%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sm-text) 6%, transparent); }
+.smania-chart-group.is-open { padding-bottom: 6px; }
+.smania-chart-group > header { align-items: center; gap: 10px; margin: 0; padding: 6px 10px; border-bottom: 0; }
+.smania-chart-group.is-open > header { border-bottom: 1px solid var(--sm-line); margin-bottom: 4px; }
+.smania-chart-toggle { all: unset; flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 6px 0; cursor: pointer; overflow: hidden; white-space: nowrap; }
+.smania-chart-toggle:focus-visible { outline: 2px solid var(--sm-accent); outline-offset: 2px; border-radius: 4px; }
+.smania-chart-toggle b { font: 800 16px/1.1 var(--sm-display); overflow: hidden; text-overflow: ellipsis; }
+.smania-chart-artist { color: var(--sm-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.smania-chart-caret { flex: none; width: 0; height: 0; border-block: 5px solid transparent; border-left: 7px solid var(--sm-muted); transition: rotate 140ms ease; align-self: center; }
+.smania-chart-group.is-open .smania-chart-caret { rotate: 90deg; }
+.smania-chart-levels { display: flex; gap: 3px; flex: none; }
+.smania-chart-levels i { font: 800 11px/1 var(--sm-display); font-style: normal; min-width: 20px; padding: 4px 4px 3px; text-align: center; border-radius: 4px; box-shadow: inset 0 0 0 1px currentColor; }
+.smania-chart-levels i.is-built-in { color: var(--sm-muted); }
+.smania-chart-levels i.is-generated { color: var(--sm-accent-2); }
+.smania-chart-levels i.is-authored { color: var(--sm-accent); }
+.smania-chart-group > header .smania-chart-src { margin-left: 0; flex: none; }
+.smania-chart-group > header .smania-btn { font-size: 12px; padding: 6px 9px 4px; flex: none; }
+.smania-chart-item { grid-template-columns: 16px 86px 130px minmax(0, 1fr) auto; margin: 0 6px; padding: 6px 6px; }
+.smania-chart-item.is-selected { background: color-mix(in srgb, var(--sm-accent) 9%, transparent); }
+@media (max-width: 760px) {
+  .smania-chart-item { grid-template-columns: 16px 1fr auto; }
+  .smania-chart-levels, .smania-chart-group > header .smania-chart-src { display: none; }
+}
+/* Long one-line song headers must not widen the page (grid items default to min-width: auto). */
+.smania-charts { grid-template-columns: minmax(0, 1fr); width: 100%; box-sizing: border-box; }
+.smania-charts > *, .smania-chart-group, .smania-chart-group > header { min-width: 0; }
+.smania-chart-group > header { display: flex; overflow: hidden; }
+.smania-charts-head { gap: 12px; }
+.smania-charts-head .smania-btn { flex: none; }
+.smania-charts-updrow { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 8px; margin-bottom: 2px; border-bottom: 1px solid var(--sm-line); }
+.smania-charts-tools .smania-btn.is-play.smania-charts-upd { font-size: 13px; padding: 9px 14px 7px; }
+
+/* ---------- Local Charts browser (select-screen.ts, local-browser.ts) ---------- */
+/* Star bands: one ramp from cool to hot, used by pills, dots and difficulty rows. */
+.is-easy { --st: #7ee0ff; }
+.is-normal { --st: #7dffb2; }
+.is-hard { --st: #ffd36b; }
+.is-insane { --st: #ff8f5a; }
+.is-expert { --st: #ff5c9a; }
+.is-extreme { --st: #b98cff; }
+.smania-stars { display: inline-flex; align-items: center; gap: 2px; font: 800 12px/1 var(--sm-display); font-variant-numeric: tabular-nums; color: #17112b; background: var(--st, var(--sm-accent)); padding: 4px 7px 3px; border-radius: 999px; white-space: nowrap; box-shadow: 0 0 14px color-mix(in srgb, var(--st, var(--sm-accent)) 35%, transparent); }
+.smania-stars.is-big { font-size: 16px; padding: 6px 11px 5px; }
+.smania-diff-dots { display: inline-flex; gap: 3px; }
+.smania-diff-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--st); box-shadow: 0 0 6px color-mix(in srgb, var(--st) 60%, transparent); }
+.smania-song-stars { display: inline-flex; align-items: center; gap: 10px; }
+.smania-stars-range { font: 700 12px/1 var(--sm-display); color: var(--sm-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.smania-wheel-row.is-selected .smania-stars-range { color: var(--sm-text); }
+
+.smania-localbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 0 2px; }
+.smania-localbar[hidden] { display: none; }
+.smania-localbar .smania-chips { margin-right: auto; }
+.smania-localbar-select { font: 600 12px/1 var(--sm-ui); color: var(--sm-text); background: var(--sm-surface-2); border: 1px solid var(--sm-line); border-radius: 7px; padding: 6px 6px; cursor: pointer; }
+.smania-localbar-select:focus-visible { outline: 2px solid var(--sm-accent); outline-offset: 1px; }
+
+/* Folder rows: a slimmer slab with a caret. */
+.smania-wheel-row.is-folder { grid-template-columns: 22px minmax(0, 1fr); background: color-mix(in srgb, var(--sm-surface-3) 70%, transparent); }
+.smania-wheel-row.is-folder .smania-wheel-title { font: 800 15px/1.1 var(--sm-display); letter-spacing: 0.02em; text-transform: uppercase; }
+.smania-wheel-row.is-folder.is-selected { grid-template-columns: 30px minmax(0, 1fr); }
+.smania-folder-caret { justify-self: center; width: 0; height: 0; border-block: 6px solid transparent; border-left: 9px solid var(--sm-accent-2); transition: rotate 160ms var(--sm-ease); }
+.smania-wheel-row.is-folder.is-open .smania-folder-caret { rotate: 90deg; }
+
+/* Difficulty rows: indented under their song, edged in their star colour, with a meter. */
+.smania-wheel-row.is-diff { grid-template-columns: 34px minmax(0, 1fr) auto auto auto; background: color-mix(in srgb, var(--st) 7%, color-mix(in srgb, var(--sm-surface) 80%, transparent)); }
+.smania-wheel-row.is-diff .smania-wheel-art { width: 34px; height: 34px; opacity: 0.75; }
+.smania-wheel-row.is-diff::before { background: var(--st); transform: scaleY(1); width: 3px; }
+.smania-wheel-row.is-diff::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: calc(var(--lv, 0.3) * 100%); background: var(--st); opacity: 0.8; animation: none; transform: none; }
+.smania-wheel-row.is-diff .smania-wheel-title { color: var(--st); }
+.smania-wheel-row.is-diff.is-selected { grid-template-columns: 76px minmax(0, 1fr) auto auto auto; background: linear-gradient(90deg, color-mix(in srgb, var(--st) 22%, var(--sm-surface-2)), var(--sm-surface-2) 60%); }
+.smania-wheel-row.is-diff.is-selected .smania-wheel-art { width: 76px; height: 76px; opacity: 1; box-shadow: 4px 4px 0 var(--st); }
+.smania-wheel-row.is-diff.is-selected .smania-wheel-title { color: var(--sm-text); }
+.smania-wheel-row.is-diff.is-selected::after { height: 4px; }
+.smania-gen { font: 800 9px/1 var(--sm-display); font-style: normal; letter-spacing: 0.08em; color: var(--sm-muted); margin-left: 8px; vertical-align: middle; padding: 2px 4px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--sm-line); }
+/* Song rows in Local Charts. */
+.smania-wheel-row.is-song .smania-wheel-title { font-weight: 800; }
+
+/* Personal-best chips and the detail panel block. */
+.smania-pb-chip { font: 800 11px/1 var(--sm-display); padding: 4px 6px 3px; border-radius: 4px; color: var(--sm-text); box-shadow: inset 0 0 0 1px var(--sm-line); white-space: nowrap; }
+.smania-pb-chip.is-ss, .smania-pb-chip.is-s { color: var(--sm-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sm-accent) 60%, transparent); }
+.smania-pb-chip.is-a { color: #7dffb2; }
+.smania-pb-chip.is-b { color: #7ec8ff; }
+.smania-pb-chip.is-played { color: var(--sm-muted); font-weight: 700; }
+.smania-detail-rating { display: flex; align-items: center; gap: 10px; font: 800 15px/1 var(--sm-display); margin: 2px 0 4px; }
+.smania-detail-pb { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--sm-surface-2) 75%, transparent); box-shadow: inset 0 0 0 1px var(--sm-line); }
+.smania-detail-pb.is-empty { display: grid; gap: 4px; font-size: 13px; color: var(--sm-muted); }
+.smania-detail-pb-body { display: grid; gap: 3px; font-size: 12px; color: var(--sm-muted); }
+.smania-detail-pb-body b { font: 800 20px/1 var(--sm-display); color: var(--sm-text); }
+.smania-pb-grade { font: 800 38px/0.9 var(--sm-display); min-width: 1.1em; text-align: center; color: var(--sm-text); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.45); }
+.smania-pb-grade.is-ss, .smania-pb-grade.is-s { color: var(--sm-accent); }
+.smania-pb-grade.is-a { color: #7dffb2; }
+.smania-pb-grade.is-b { color: #7ec8ff; }
+.smania-pb-grade.is-c, .smania-pb-grade.is-d { color: var(--sm-accent-2); }
+.smania-detail .smania-pb-label { font: 700 10px/1 var(--sm-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--sm-muted); }
+/* Difficulty buttons coloured by star band (overrides the tier colour). */
+.smania-diff-btn[class*="is-"] { --d: var(--st); }
+.smania-diff-btn span { font-variant-numeric: tabular-nums; }
+/* Library row for Local Charts. */
+.smania-lib-item.is-local .smania-lib-img.is-sleeve { background: linear-gradient(135deg, var(--sm-accent), var(--sm-accent-2)); color: #17112b; font-size: 20px; }
+/* Song wheel area: search row, Local Charts toolbar (when shown), wheel. */
+.smania-wheel-area { grid-template-rows: auto auto minmax(0, 1fr); }
+.smania-wheel-area > .smania-localbar[hidden] + .smania-wheel { grid-row: 2 / 4; }
+.smania-wheel-area > .smania-wheel-state { grid-row: 3; }
+
+/* Random song button (song select). */
+.smania-random { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px 6px; border: 0; border-radius: 999px; font: 700 13px/1 var(--sm-display); color: var(--sm-text); background: color-mix(in srgb, var(--sm-accent-2) 18%, var(--sm-surface-2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sm-accent-2) 40%, transparent); cursor: pointer; transition: background 140ms ease, transform 160ms var(--sm-snap); }
+.smania-random:hover { background: color-mix(in srgb, var(--sm-accent-2) 32%, var(--sm-surface-2)); transform: translateY(-1px); }
+.smania-random:focus-visible { outline: 2px solid var(--sm-accent); outline-offset: 2px; }
+.smania-random-die { width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='3' width='18' height='18' rx='4' fill='none' stroke='black' stroke-width='2.2'/%3E%3Ccircle cx='8' cy='8' r='1.7'/%3E%3Ccircle cx='16' cy='8' r='1.7'/%3E%3Ccircle cx='12' cy='12' r='1.7'/%3E%3Ccircle cx='8' cy='16' r='1.7'/%3E%3Ccircle cx='16' cy='16' r='1.7'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='3' width='18' height='18' rx='4' fill='none' stroke='black' stroke-width='2.2'/%3E%3Ccircle cx='8' cy='8' r='1.7'/%3E%3Ccircle cx='16' cy='8' r='1.7'/%3E%3Ccircle cx='12' cy='12' r='1.7'/%3E%3Ccircle cx='8' cy='16' r='1.7'/%3E%3Ccircle cx='16' cy='16' r='1.7'/%3E%3C/svg%3E") center / contain no-repeat; }

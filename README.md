@@ -72,24 +72,26 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 - Judgements: Perfect / Great / Good / Miss<br>(±25 / 55 / 95 ms, adjustable)
 - Score out of 1,000,000, combo, accuracy, grades **SS → D**
 - Synced to Spotify's playback: pause either and both pause
-- Pause menu with volume, note speed, visual offset, effects, lyrics, and a shortcut to the Studio
+- Pause menu with volume, note speed, visual offset, effects, lyrics, now-playing size, and a shortcut to the Studio
 - Practice mode at 0.5×, 0.75×, 1× (no music)
-- Personal best per chart, with a **New best** cue
+- **Personal bests** per chart and difficulty: best score with its accuracy, combo and grade, best accuracy and combo, play count and recent history. Results show the previous best and the improvement (or the gap)\*
 
 </td><td width="33%" valign="top">
 
 ### Spotify client
-- Home, **search** (play any song without saving it), library with filters, sort and grid/list (remembered)
+- Sidebar with your playlists and a Local charts shortcut (drag its edge to resize)
+- **Random song**: the dice button (or F2) in song select; double-click a playlist, album or Liked Songs to start a random song from it
+- **Home** with the song on air, shortcuts, recent plays and fresh charts; **search** (play any song without saving it); **library** with Local charts and Liked Songs up front, filters, sort, grid/list and a Play-in-Mania button on every playlist and album
 - Liked Songs, playlists (loads every page, capped at 10,000 songs)\*, albums (up to 100 tracks), artists
 - Queue page and a full player bar
-- Hover previews (Spotify's own 30 s clips)
+- Song previews (Spotify's own 30 s clips): on hover in track lists, and for the **selected** song in song select
 - Plays songs inside their playlist or album\*
 - One-click **Classic Spotify** switch
 
 </td><td width="33%" valign="top">
 
 ### Make it yours
-- **Customization Studio**: themes, 31 colour tokens, fonts, interface shape, backgrounds, per-screen overrides, presets, undo/redo
+- **Customization Studio**: themes, 31 colour tokens, fonts, interface shape, backgrounds, per-screen overrides, presets you can update in place, undo/redo, and a live gameplay preview drawn by the game renderer
 - **Six note skins**: Bars, Classic Arrows, Circles, Diamonds, Minimal, Neon
 - **Lyrics** page with five modes, including fullscreen Cinema
 - Music-reactive accents and album-colour glow
@@ -108,9 +110,9 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 
 <p align="center">
   <img src="docs/assets/screenshots/gameplay.png" alt="Gameplay: four lanes, a pressed lane with its flash, a GOOD judgement and the score panel" width="49%">
-  <img src="docs/assets/screenshots/song-select.png" alt="Song select: library panel, song wheel and the selected song with difficulties and Play" width="49%">
+  <img src="docs/assets/screenshots/local-charts.png" alt="Local charts browser: a song expanded into its five difficulties with star ratings, sort, filter and folder controls" width="49%">
 </p>
-<p align="center"><sub><b>Gameplay</b>, with lane flash, judgement and live score · <b>Song select</b>: library, song wheel, difficulties</sub></p>
+<p align="center"><sub><b>Gameplay</b>, with lane flash, judgement and live score · <b>Local charts</b>: songs expand into difficulties with star ratings</sub></p>
 
 <p align="center">
   <img src="docs/assets/screenshots/results.png" alt="Results: grade, score, accuracy, judgement breakdown and a suggested timing offset" width="49%">
@@ -125,12 +127,15 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 <p align="center"><sub><b>Customization Studio</b>, colour tokens with live preview · <b>Note skins</b>, as drawn by the game's renderer</sub></p>
 
 <details>
-<summary><b>More screenshots</b>: home, search, pause menu, cinema lyrics, presets, startup screen, effects</summary>
+<summary><b>More screenshots</b>: home, library, personal bests, song select, Studio preview, search, pause menu, cinema lyrics, presets, startup screen, effects</summary>
 <br>
 
 | | |
 |:--:|:--:|
-| <img src="docs/assets/screenshots/client-home.png" alt="Home page" width="100%"><br><sub>Home</sub> | <img src="docs/assets/screenshots/search.png" alt="Search results" width="100%"><br><sub>Search</sub> |
+| <img src="docs/assets/screenshots/client-home.png" alt="Home page" width="100%"><br><sub>Home: on air, shortcuts, recent plays</sub> | <img src="docs/assets/screenshots/library.png" alt="Library page" width="100%"><br><sub>Library: Local charts and Liked Songs up front</sub> |
+| <img src="docs/assets/screenshots/personal-best.png" alt="Results with a new personal best" width="100%"><br><sub>Results: new personal best, previous best and improvement</sub> | <img src="docs/assets/screenshots/personal-best-select.png" alt="Song select showing the personal best of the selected difficulty" width="100%"><br><sub>Song select: personal best and grade per difficulty</sub> |
+| <img src="docs/assets/screenshots/song-select.png" alt="Song select on a playlist" width="100%"><br><sub>Song select on a playlist (opened with Play in Mania)</sub> | <img src="docs/assets/screenshots/studio-preview.png" alt="Studio gameplay preview" width="100%"><br><sub>Studio: live gameplay preview (real renderer)</sub> |
+| <img src="docs/assets/screenshots/search.png" alt="Search results" width="100%"><br><sub>Search</sub> | |
 | <img src="docs/assets/screenshots/pause-menu.png" alt="Pause menu with options" width="100%"><br><sub>Pause menu with options</sub> | <img src="docs/assets/screenshots/lyrics-cinema.png" alt="Cinema lyrics" width="100%"><br><sub>Lyrics: Cinema mode</sub> |
 | <img src="docs/assets/screenshots/studio-presets.png" alt="Studio presets" width="100%"><br><sub>Studio: presets</sub> | <img src="docs/assets/screenshots/studio-lyrics.png" alt="Studio lyrics settings" width="100%"><br><sub>Studio: lyrics settings</sub> |
 | <img src="docs/assets/screenshots/startup-screen.png" alt="Startup screen" width="100%"><br><sub>Startup screen (paused mid-animation)</sub> | <img src="docs/assets/screenshots/gameplay-feedback.png" alt="Gameplay feedback examples" width="100%"><br><sub>Hit, miss, combo and judgement effects (renderer)</sub> |
@@ -260,7 +265,7 @@ Switching to another window pauses the game and releases held keys. <kbd>Esc</kb
 
 ## ♪ Customization
 
-**Settings** (sidebar) covers how the game *feels*: note speed, countdown, judgement windows, practice speed, audio and visual offsets with tap **calibration**, key bindings, hover previews and lyrics in game.
+**Settings** (sidebar) covers how the game *feels*: note speed, countdown, judgement windows, practice speed, audio and visual offsets with tap **calibration**, key bindings, song previews and lyrics in game.
 
 **Studio** (sidebar → Studio) covers how everything *looks*, with a live preview of the client, song select, gameplay, results and startup screen:
 
@@ -285,10 +290,16 @@ Switching to another window pauses the game and releases held keys. <kbd>Esc</kb
 |---|---|
 | **Built-in** | Test charts, always available |
 | **Generated from Spotify** | Song select → **Generate charts**. Uses Spotify's beat-analysis *data* for the track (no audio). Five difficulties: Beginner, Easy, Normal, Hard, Expert |
-| **Generated from a file** | Charts → **Generate from audio file**. Analysed on your computer; the file is never uploaded or stored |
+| **Generated from a file** | Charts → **Generate from audio file**. Analysed on your computer; the file is never uploaded or stored. Beats and bars come from the [Beat This!](https://github.com/CPJKU/beat_this) neural beat tracker and melody notes from Spotify's [Basic Pitch](https://github.com/spotify/basic-pitch), both run locally (CPU, WebAssembly); if they can't load, the built-in analysis is used |
 | **Imported** | Charts → **Import chart** (`.json`, [format](docs/CHART_FORMAT.md)) |
 
-Charts can be exported, inspected (notes against detected beats) and deleted. Every chart is validated when it's loaded or imported. Generated charts follow detected beats and onsets: they're a starting point, not a transcription. There is **no chart editor**.
+Charts can be exported, inspected (notes against detected beats) and deleted, one at a time, per song, by selection, or all generated charts at once. Every chart is validated when it's loaded or imported. Generated charts follow detected beats and onsets. For Spotify songs, lanes also follow the melody's rise and fall (from Spotify's per-segment pitch data), a repeated section such as a second chorus is charted the same as the first, and long notes split across analysis segments become holds. Charts made by an older generator version can be rebuilt from the Charts screen. They're still a starting point, not a transcription. There is **no chart editor**.
+
+**Local charts browser.** In song select, *Local charts* lists every chart by song. The selected song opens into its difficulties (easiest first); ↑ ↓ move through them and on to the next song, ← → jump between songs, Enter plays. Search matches title, artist or difficulty name. Sort by title, artist, difficulty, recently added or recently played; filter by chart type (generated, authored, built-in) or star range; optionally group into folders by artist, source or difficulty band (collapsible, remembered).
+
+**Star ratings.** Every chart gets a star rating computed from its notes alone, so generated, imported and built-in charts are rated the same way. It follows the classic osu!mania strain model: density in each lane and overall, jacks, chords and held notes, dominated by the hardest sections. Ratings compare charts within spotify!mania; they aren't osu! star ratings.
+
+**Personal bests.** Finishing a chart at normal speed records your best score (with its accuracy, combo and grade), best accuracy, best combo, play count and recent runs. Practice, slowed-down runs and runs interrupted by switching songs don't count. If Spotify ends or moves on before the chart's last notes, the run still counts, with those notes as misses. Records belong to a chart *as it is*: regenerating or changing a chart starts a fresh record instead of carrying the old one over. Bests appear on the results screen (with the previous best and the difference), in song select, and on Home.
 
 ---
 
@@ -342,7 +353,7 @@ Spotify desktop app
 
 - **Integration:** Spicetify loads the custom app as a page inside Spotify, and the theme's script runs at startup. The theme hides Spotify's own interface and opens spotify!mania. All Spotify access goes through Spicetify (`Spicetify.Player`, `Spicetify.Platform`, `CosmosAsync`); no audio is read.
 - **Gameplay:** a platform-neutral engine. The clock follows Spotify's reported position (extrapolated between updates, small drift corrected smoothly, larger jumps snapped or treated as seeks), with audio and visual offsets. Input uses the key event's own timestamp, so frame rate doesn't affect judging. The playfield is drawn on a canvas from pre-rendered skin sprites, keeping per-frame work small.
-- **Chart generation:** spectral analysis, onset detection, tempo estimation and dynamic-programming beat tracking, following algorithms from librosa. Then per-difficulty rhythm selection and pattern rules, deterministic for the same input. Input is Spotify's beat-analysis data or a local audio file decoded with Web Audio.
+- **Chart generation:** spectral analysis, onset detection, tempo estimation and dynamic-programming beat tracking, following algorithms from librosa. Then per-difficulty rhythm selection and pattern rules, deterministic for the same input. With Spotify's data, a melodic contour from the pitch profiles, repeated-section detection, and bar lengths from the real bars (not only 4/4). Input is Spotify's beat-analysis data or a local audio file decoded with Web Audio.
 - **Customization:** one versioned, validated *look* (colour tokens with links, typography, interface, backgrounds, per-screen layers) is turned into a single generated stylesheet, so changes apply instantly with no per-frame cost. Gameplay colours and fonts are passed to the renderer.
 - **Storage:** settings, the look, presets, best scores and the lyrics cache live in Spotify's local storage; charts and background images in IndexedDB.
 - **Dependencies:** no npm packages at runtime; build-time only `esbuild` and `typescript`. At runtime the app loads its two fonts from Google Fonts and lyrics from LRCLIB (see [What leaves your computer](#-what-leaves-your-computer)).
@@ -363,7 +374,7 @@ npm run install-app  # copy dist into %APPDATA%\spicetify, then: spicetify apply
 
 - **Without Spotify:** after `npm run build`, open `dist/standalone/index.html` in a browser to play the built-in charts on a simulated clock.
 - `npm run typecheck` copies Spicetify's type definitions from your local install into `types/spicetify.d.ts` (not committed). Set `SPICETIFY_TYPES` if they're elsewhere.
-- The test suite (149 tests) covers judging, scoring, holds, game state, timing and sync, chart validation and parsing, the generator, settings, the look model, presets, lyrics providers and more.
+- The test suite (168 tests) covers judging, scoring, holds, game state, timing and sync, chart validation and parsing, the generator, settings, the look model, presets, lyrics providers and more.
 
 **Reporting a bug:** open an issue at **[github.com/AirJunior/spotify-mania/issues](https://github.com/AirJunior/spotify-mania/issues)** with what you did, what you expected, what happened, your Spotify and Spicetify versions (`spicetify -v`), and the **Diagnostics → Copy report** output. The report includes your settings, app and Spotify versions and the name of the list you had open; read it before posting publicly.
 
@@ -394,11 +405,11 @@ Honest summary of how each part has been checked.
 | **Install** | Spicetify custom app + theme load; spotify!mania replaces Spotify's interface; top-bar mode switch | A fresh install on another PC |
 | **Client** | Sidebar, library and playlists, song select with your music, player bar | Playlists over 500 songs (paging); Liked Songs as a play context; Queue/Lyrics toggles |
 | **Gameplay** | Playing generated charts synced to Spotify | Results after a Spotify-synced song (failed once, fixed, fix not yet confirmed); playing inside a playlist or album; pause-menu options |
-| **Charts** | Generation from Spotify's analysis (5 difficulties) | Generation from an audio file |
+| **Charts** | Generation from Spotify's analysis (5 difficulties) | Local charts browser (folders, sort, filters, keyboard), star ratings, personal bests (tested with real auto-played runs in the test page); selection-based previews; generator v3 (melody lanes, repeated sections, merged holds) on real songs; updating old charts; generation from an audio file; the neural models (checked against the reference PyTorch model, and run end to end in Edge, but not yet inside Spotify) |
 | **Lyrics** | The earlier lyrics page with LRCLIB lyrics | The redesigned page and its modes; Spotify's own lyrics; Cinema fullscreen; word-synced lyrics |
-| **Look** | Theme, logo, Customization Studio | Note skins other than the default in a real game; backgrounds; presets; startup screen; music-reactive accents |
+| **Look** | Theme, logo, Customization Studio | Redesigned Home, sidebar and Library; Studio gameplay preview and preset updating; note skins other than the default in a real game; backgrounds; presets; startup screen; music-reactive accents |
 
-The test suite has **149 automated tests** (`npm test`). The test page runs the real app with a fake Spotify and placeholder songs; it's where the screenshots come from.
+The test suite has **168 automated tests** (`npm test`). The test page runs the real app with a fake Spotify and placeholder songs; it's where the screenshots come from.
 
 ---
 
@@ -416,7 +427,7 @@ Nothing else is sent anywhere. Audio files you use for chart generation and back
 
 ## ♪ Project status, licence and credits
 
-**Status:** in active development, by one person, on one PC. The core game, client, charts and customization work and are covered by automated tests, but several recent features have only run in the automated test page so far (see [What's verified](#-whats-verified)). Phase 6 of the original plan was skipped and the planned chart editor was never built. Expect rough edges; bug reports are welcome at [Issues](https://github.com/AirJunior/spotify-mania/issues).
+**Status:** in active development, by one person, on one PC. The core game, client, charts and customization work and are covered by automated tests, but several recent features have only run in the automated test page so far (see [What's verified](#-whats-verified)). Phase 6 of the original plan was skipped and the planned chart editor was never built. Expect rough edges; bug reports are welcome at [Issues](https://github.com/AirJunior/spotify-mania/issues). What changed recently: [CHANGELOG.md](CHANGELOG.md).
 
 **Licence:** this repository has **no licence file yet**, so by default all rights are reserved by the author. Add a `LICENSE` before publishing if you want others to be able to use, modify or share the code.
 
@@ -425,6 +436,10 @@ Nothing else is sent anywhere. Audio files you use for chart generation and back
 **Credits and acknowledgements**
 - [Spicetify](https://spicetify.app): the platform that makes Spotify customizable.
 - [librosa](https://librosa.org) (ISC): the chart generator's onset, tempo and beat-tracking methods follow its algorithms.
+- [osu!](https://github.com/ppy/osu) (MIT): the star rating follows osu!mania's classic strain-based difficulty model (no code or assets copied).
+- [Beat This!](https://github.com/CPJKU/beat_this) (MIT, code and weights; Foscarin, Schlüter & Widmer, ISMIR 2024): beat and downbeat tracking for audio files, small model converted to ONNX.
+- [Basic Pitch](https://github.com/spotify/basic-pitch) (Apache-2.0, Spotify; Bittner et al., ICASSP 2022): note transcription for audio files, official ONNX model.
+- [ONNX Runtime Web](https://www.npmjs.com/package/onnxruntime-web) (MIT, Microsoft): runs both models. Model provenance, checksums and licence texts are in [models/](models/README.md).
 - [LRCLIB](https://lrclib.net): free, open lyrics database.
 - Ideas, no code included: [Spicetify Mirage](https://github.com/Passimoritz/spicetify-mirage) (MIT) for music-reactive visuals from beat analysis; [Liquid Lyrics](https://github.com/NMWplays/Liquid-Lyrics), [Spicy Lyrics](https://spicylyrics.org/) and [Beautiful Lyrics Reborn](https://github.com/yeahnangua/beautiful-lyrics-reborn) (AGPL-3.0) for lyrics-page ideas.
 - Cover-colour sampling fallback follows the approach of [Osutify](https://github.com/CrisKop/osutify)'s `colorExtract` (MIT).

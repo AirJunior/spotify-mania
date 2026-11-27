@@ -10,6 +10,9 @@ import type { PlaybackSource } from "../platform/playback.ts";
 import type { PreviewPlayer } from "../preview/preview-player.ts";
 import { el } from "../ui/dom.ts";
 import { logo } from "../ui/logo.ts";
+import { queryLibrary } from "../ui/library-model.ts";
+import type { LibraryItem } from "../integration/spicetify/library.ts";
+import { libraryItems, playRandomFrom } from "./pages.ts";
 import { mountGameApp, type AppScreen, type GameAppOptions } from "../ui/game-app.ts";
 import type { ShellCtx } from "./components.ts";
 import { PAGES } from "./pages.ts";
@@ -69,6 +72,47 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
   const spotifySettings = el("button", { type: "button", className: "sm-nav-item is-quiet" }, "Spotify settings");
   spotifySettings.addEventListener("click", () => d.history?.push?.("/preferences"));
 
+  // Sidebar shortcuts: Local Charts, Liked Songs and recent playlists, in their own scroll area.
+  const railLists = el("div", { className: "sm-rail-lists", role: "list", "aria-label": "Your playlists" });
+  const railListsLabel = el("div", { className: "sm-rail-label" }, "Your music");
+  const railIndicator = el("span", { className: "sm-rail-ind", "aria-hidden": "true" });
+  /** The main nav item the indicator sits on (playlist shortcuts mark themselves). */
+  let indicatorFor: HTMLElement | null = null;
+  const listButtons = new Map<string, HTMLButtonElement>();
+  const railItem = (key: string, name: string, sub: string, img: string | null, cls: string, onClick: () => void) => {
+    const b = el(
+      "button",
+      { type: "button", className: `sm-rail-list ${cls}`, role: "listitem", title: name },
+      img ? el("img", { className: "sm-rail-list-art", src: img, alt: "", loading: "lazy" }) : el("span", { className: "sm-rail-list-art is-sleeve", "aria-hidden": "true" }, cls === "is-local" ? "♫" : cls === "is-liked" ? "♥" : (name[0]?.toUpperCase() ?? "♪")),
+      el("span", { className: "sm-rail-list-text" }, el("span", { className: "sm-rail-list-name" }, name), el("span", { className: "sm-rail-list-sub" }, sub)),
+    );
+    b.addEventListener("click", onClick);
+    listButtons.set(key, b);
+    return b;
+  };
+  /** Double-click a playlist shortcut: play a random song from it. */
+  const randomOnDouble = (b: HTMLButtonElement, it: LibraryItem) => {
+    b.title = `${it.name} · double-click to play a random song`;
+    b.addEventListener("dblclick", () => void playRandomFrom(ctx, d.library, it));
+    return b;
+  };
+  const fillRailLists = (items: LibraryItem[]) => {
+    listButtons.clear();
+    const liked = items.find((i) => i.type === "collection");
+    const lists = queryLibrary(items.filter((i) => i.type === "playlist"), { filter: "all", sort: "recents", query: "" }).slice(0, 12);
+    railLists.replaceChildren(
+      railItem("local", "Local charts", "Song browser", null, "is-local", () => ctx.openLocalCharts()),
+      ...(liked ? [randomOnDouble(railItem("liked", liked.name, "Playlist", liked.imageUrl, "is-liked", () => router.go({ v: "liked" })), liked)] : []),
+      ...lists.map((it) => randomOnDouble(railItem(it.uri, it.name, it.creator ?? "Playlist", it.imageUrl, "", () => router.go({ v: "playlist", uri: it.uri })), it)),
+    );
+    highlight(router.route);
+  };
+  fillRailLists([]);
+  libraryItems(d.library).then(fillRailLists, () => {});
+
+  // Resizable sidebar: drag its edge (or focus it and use the arrow keys); double-click resets.
+  const railHandle = el("div", { className: "sm-rail-resize", role: "separator", "aria-orientation": "vertical", "aria-label": "Resize sidebar", tabindex: "0", title: "Drag to resize · double-click to reset" });
+
   const shell = el(
     "div",
     { className: "sm-shell" },
@@ -76,23 +120,34 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
     el(
       "nav",
       { className: "sm-rail", "aria-label": "Spotify Mania" },
+      railIndicator,
       logo("sm-rail-mark"),
       el("div", { className: "sm-rail-label" }, "Listen"),
       ...NAV.filter((n) => n.v !== "play" && n.v !== "charts").map((n) => navItem(n.v, n.label)),
       el("div", { className: "sm-rail-label" }, "Game"),
       ...NAV.filter((n) => n.v === "play" || n.v === "charts").map((n) => navItem(n.v, n.label)),
-      el("div", { className: "sm-rail-spacer" }),
+      railListsLabel,
+      railLists,
       navItem("settings", "Settings"),
       navItem("studio", "Studio"),
       navItem("diagnostics", "Diagnostics"),
       spotifySettings,
       classic,
     ),
+    railHandle,
     el("main", { className: "sm-main" }, pageHost, appHost),
     playerHost,
     toastEl,
   );
   root.replaceChildren(shell);
+  // The frame never scrolls (only pages do); undo any stray scroll of it, e.g. from a
+  // scrollIntoView elsewhere, which would push the sidebar and player out of place.
+  const pinFrame = (e: Event) => {
+    const t = e.target as HTMLElement;
+    if (t.scrollTop || t.scrollLeft) t.scrollTo(0, 0);
+  };
+  for (const n of [shell, shell.querySelector(".sm-main")!]) n.addEventListener("scroll", pinFrame);
+  const stopRailResize = mountRailResize(shell, railHandle);
 
   // Chart counts per track (for list badges), refreshed on navigation.
   const chartCounts = new Map<string, number>();
@@ -124,6 +179,10 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
 
   const ctx: ShellCtx = {
     router,
+    openLocalCharts: (chartId?: string) => {
+      app.openLocalCharts(chartId);
+      if (router.route.v !== "play") router.go({ v: "play" });
+    },
     playInMania: (listName: string, tracks: CatTrack[], focusUri?: string, contextUri?: string) => {
       app.openTrackList(listName, tracks, focusUri, contextUri);
       if (router.route.v !== "play") router.go({ v: "play" });
@@ -163,12 +222,35 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
   // Client-wide background from the look (menus layer, which inherits the global one).
   const stopBg = mountBackground(shell, "menus");
   let disposePage: (() => void) | void;
-  function highlight(v: Route["v"]): void {
-    for (const [k, b] of navButtons) b.setAttribute("aria-current", String(k === v));
+  /** Marks the current section (and playlist) and slides the indicator to it. */
+  function highlight(r: Route | Route["v"]): void {
+    const route = typeof r === "string" ? ({ v: r } as Route) : r;
+    let active: HTMLElement | null = null;
+    for (const [k, b] of navButtons) {
+      const on = k === route.v;
+      b.setAttribute("aria-current", String(on));
+      if (on) active = b;
+    }
+    const listKey = route.v === "liked" ? "liked" : route.v === "playlist" ? route.uri : null;
+    for (const [k, b] of listButtons) b.setAttribute("aria-current", String(k === listKey));
+    if (route.v === "liked" || route.v === "playlist") active = listButtons.get(listKey ?? "") ?? null;
+    // Playlist shortcuts scroll, so they mark themselves; the indicator follows main sections only.
+    indicatorFor = active && !active.closest(".sm-rail-lists") ? active : null;
+    placeIndicator();
   }
+  function placeIndicator(): void {
+    railIndicator.classList.toggle("is-on", !!indicatorFor);
+    if (!indicatorFor) return;
+    railIndicator.style.transform = `translateY(${indicatorFor.offsetTop}px)`;
+    railIndicator.style.height = `${indicatorFor.offsetHeight}px`;
+  }
+  // Items move when the rail resizes or the playlists load: keep the indicator on its item.
+  const railResize = new ResizeObserver(() => placeIndicator());
+  railResize.observe(shell.querySelector(".sm-rail")!);
+  railResize.observe(railLists);
   const render = (r: Route) => {
     d.preview?.stop();
-    highlight(r.v);
+    highlight(r);
     const appView = APP_VIEWS[r.v];
     if (appView) {
       disposePage?.();
@@ -224,8 +306,80 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
     stopPulse();
     stopTint();
     stopBg();
+    railResize.disconnect();
+    stopRailResize();
     app.dispose();
     router.dispose();
     root.replaceChildren();
+  };
+}
+
+// ---------- Sidebar width ----------
+const RAIL_KEY = "spotify-mania:sidebar-width";
+export const RAIL_MIN = 180;
+export const RAIL_MAX = 420;
+export const RAIL_DEFAULT = 240;
+export const clampRail = (w: number) => Math.round(Math.max(RAIL_MIN, Math.min(RAIL_MAX, Number.isFinite(w) ? w : RAIL_DEFAULT)));
+
+function mountRailResize(shell: HTMLElement, handle: HTMLElement): () => void {
+  let width = RAIL_DEFAULT;
+  try {
+    const v = Number(localStorage.getItem(RAIL_KEY));
+    if (v) width = clampRail(v);
+  } catch {
+    /* default */
+  }
+  const apply = (w: number, save: boolean) => {
+    width = clampRail(w);
+    shell.style.setProperty("--sm-rail-w", `${width}px`);
+    handle.setAttribute("aria-valuenow", String(width));
+    if (save) {
+      try {
+        localStorage.setItem(RAIL_KEY, String(width));
+      } catch {
+        /* not persisted */
+      }
+    }
+  };
+  handle.setAttribute("aria-valuemin", String(RAIL_MIN));
+  handle.setAttribute("aria-valuemax", String(RAIL_MAX));
+  apply(width, false);
+  let startX = 0;
+  let startW = 0;
+  const move = (e: PointerEvent) => apply(startW + (e.clientX - startX) / (parseFloat(getComputedStyle(shell).zoom) || 1), false);
+  const up = () => {
+    shell.classList.remove("is-resizing");
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    apply(width, true);
+  };
+  const down = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    startX = e.clientX;
+    startW = width;
+    shell.classList.add("is-resizing");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  const key = (e: KeyboardEvent) => {
+    const step = e.shiftKey ? 40 : 10;
+    if (e.key === "ArrowLeft") apply(width - step, true);
+    else if (e.key === "ArrowRight") apply(width + step, true);
+    else if (e.key === "Home") apply(RAIL_MIN, true);
+    else if (e.key === "End") apply(RAIL_MAX, true);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const reset = () => apply(RAIL_DEFAULT, true);
+  handle.addEventListener("pointerdown", down);
+  handle.addEventListener("keydown", key);
+  handle.addEventListener("dblclick", reset);
+  return () => {
+    up();
+    handle.removeEventListener("pointerdown", down);
+    handle.removeEventListener("keydown", key);
+    handle.removeEventListener("dblclick", reset);
   };
 }
