@@ -10,7 +10,15 @@
 // wrong song.
 
 import { KIND_LABELS, groupBySong, type ChartRecord } from "../../charts/chart-library.ts";
-import { generateChartSet } from "../../analysis/chart-generator.ts";
+import { CHART_STYLES, STYLE_HINTS, STYLE_LABELS, type ChartStyle } from "../../analysis/chart-generator.ts";
+import { MODS, modsLabel, toggleMod } from "../../core/gameplay/mods.ts";
+import { encodeShareCode } from "../../charts/share-code.ts";
+import { copyText, generateForTrack, importShareCode } from "./spotify-charts.ts";
+import { ghostsFor, pickGhost, setGhostChoice } from "../ghosts.ts";
+import { chartAnalytics } from "../analytics-views.ts";
+import { bindContextMenu, copy, type MenuEntry } from "../context-menu.ts";
+import { controls } from "../../integration/spicetify/controls.ts";
+import { DIFFICULTY_ORDER, startMarathon } from "./marathon.ts";
 import { chartStars, fmtStars, starBand } from "../../charts/rating.ts";
 import { mountSongInfo } from "../song-info.ts";
 import { TYPE_LABELS } from "../library-model.ts";
@@ -28,6 +36,12 @@ import { mountBackground } from "../../customize/backgrounds.ts";
 import { likedContextUri } from "../../integration/spicetify/controls.ts";
 
 const WHEEL_RADIUS = 7;
+/** The mods panel stays open across re-renders of the detail panel. */
+let modsOpen = false;
+/** Chart stats panel stays open across re-renders. */
+let statsOpen = false;
+/** Result of the last share-code import, shown again after song select reloads on the imported chart. */
+let importNotice: string | null = null;
 const ROW_H = 54;
 const SELECTED_H = 92;
 
@@ -90,18 +104,91 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
   const chartsBtn = el("button", { type: "button", className: "smania-btn is-ghost" }, "Manage charts");
   chartsBtn.addEventListener("click", () => ctx.go.charts());
   const keysHint = el("footer", { className: "smania-keys" });
+  const importBtn = el("button", { type: "button", className: "smania-btn is-ghost", title: "Rebuild a chart someone shared with a code" }, "Enter code");
+  const importInput = el("input", { className: "smania-filter smania-code-input", type: "text", placeholder: "Paste a share code (SM1-…)", "aria-label": "Share code", spellcheck: "false" });
+  const importGo = el("button", { type: "button", className: "smania-btn is-play" }, "Import");
+  const importMsg = el("span", { className: "smania-set-desc", role: "status" });
+  const importRow = el("div", { className: "smania-code-row", hidden: true }, importInput, importGo, importMsg);
+  importBtn.addEventListener("click", () => {
+    importRow.hidden = !importRow.hidden;
+    if (!importRow.hidden) importInput.focus();
+  });
+  const doImport = async () => {
+    if (!importInput.value.trim()) return;
+    importGo.disabled = true;
+    importMsg.textContent = "Rebuilding the chart from Spotify's analysis…";
+    try {
+      const r = await importShareCode(ctx, importInput.value);
+      importMsg.textContent = r.message;
+      importNotice = r.message;
+      ctx.sel.current = ctx.sel.testSource;
+      ctx.sel.filter = "";
+      ctx.sel.diffChoice.set(r.chart.meta.trackId!, r.chart.id!);
+      ctx.sel.selectedKey = r.chart.meta.trackId!;
+      ctx.sel.localSong = null;
+      ctx.go.select();
+    } catch (e) {
+      importMsg.textContent = e instanceof Error ? e.message : String(e);
+    } finally {
+      importGo.disabled = false;
+    }
+  };
+  if (importNotice) {
+    importRow.hidden = false;
+    importMsg.textContent = importNotice;
+    importNotice = null;
+  }
+  importGo.addEventListener("click", () => void doImport());
+  importInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") (e.preventDefault(), void doImport());
+    if (e.key === "Escape") (e.stopPropagation(), (importRow.hidden = true), wheel.focus());
+  });
+
+  const marathonBtn = el("button", { type: "button", className: "smania-random smania-marathon-btn", title: "Play this list as one run: scores add up, the combo carries over", "aria-expanded": "false" }, "Marathon");
+  const marathonPanel = el("div", { className: "smania-marathon-panel", hidden: true });
+  marathonBtn.addEventListener("click", () => {
+    marathonPanel.hidden = !marathonPanel.hidden;
+    marathonBtn.setAttribute("aria-expanded", String(!marathonPanel.hidden));
+    if (!marathonPanel.hidden) renderMarathonPanel();
+  });
+  function renderMarathonPanel(): void {
+    const st = ctx.settings;
+    const pick = <T extends string | number | boolean>(label: string, value: T, options: [T, string][], set: (v: T) => void) => {
+      const sel2 = el("select", { "aria-label": label }, ...options.map(([v, t]) => el("option", { value: String(v) }, t)));
+      sel2.value = String(value);
+      sel2.addEventListener("change", () => set(options.find(([v]) => String(v) === sel2.value)![0]));
+      return el("label", { className: "smania-marathon-opt" }, el("span", null, label), sel2);
+    };
+    const start = el("button", { type: "button", className: "smania-btn is-play" }, "Start marathon");
+    const msg = el("p", { className: "smania-note", hidden: true });
+    start.addEventListener("click", () => {
+      const songs = entries.map((e) => ({ title: e.title, artists: e.artists, album: isLocal() ? "" : e.album, trackUri: e.trackUri, charts: e.charts }));
+      ctx.opts.preview?.stop();
+      const err = startMarathon(ctx, songs, { name: ctx.sel.current.name, contextUri: contextUri() });
+      if (err) (msg.hidden = false), (msg.textContent = err);
+    });
+    marathonPanel.replaceChildren(
+      pick("Difficulty", st.marathonDifficulty, DIFFICULTY_ORDER.map((d) => [d, d]), (v) => ctx.setSettings({ ...ctx.settings, marathonDifficulty: v })),
+      pick("Songs", st.marathonLength, [[5, "5 songs"], [10, "10 songs"], [20, "20 songs"], [0, "Whole list"]], (v) => ctx.setSettings({ ...ctx.settings, marathonLength: v })),
+      pick("Order", st.marathonShuffle, [[false, "List order"], [true, "Shuffled"]], (v) => ctx.setSettings({ ...ctx.settings, marathonShuffle: v })),
+      el("p", { className: "smania-set-desc" }, "Songs without a chart are generated from Spotify's analysis as you go. Mods apply to every song."),
+      start,
+      msg,
+    );
+  }
 
   c.append(
     el(
       "div",
       { className: "smania-select" },
       bg,
-      el("header", { className: "smania-topline" }, logo(), el("div", { className: "smania-topline-actions" }, chartsBtn, diagBtn, settingsBtn)),
+      el("header", { className: "smania-topline" }, logo(), el("div", { className: "smania-topline-actions" }, importBtn, chartsBtn, diagBtn, settingsBtn)),
+      importRow,
       el(
         "div",
         { className: "smania-select-body" },
         el("div", { className: "smania-rail" }, el("div", { className: "smania-kicker" }, "Your library"), sourceNav, onAir),
-        el("section", { className: "smania-wheel-area" }, el("div", { className: "smania-wheel-head" }, filterInput, randomBtn, countEl), localBar, wheel, wheelState),
+        el("section", { className: "smania-wheel-area" }, el("div", { className: "smania-wheel-head" }, filterInput, randomBtn, marathonBtn, countEl), marathonPanel, localBar, wheel, wheelState),
         detail,
       ),
       keysHint,
@@ -119,7 +206,7 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
   const libRow = (o: { key: string; name: string; sub: string; img: string | null; active: boolean; onClick: () => void; onDouble?: () => void; external?: boolean }) => {
     const b = el(
       "button",
-      { type: "button", className: `smania-lib-item${o.active ? " is-active" : ""}${o.key === "test" ? " is-local" : ""}`, role: "listitem", title: o.external ? "Opens in Spotify" : o.name, "aria-current": o.active ? "true" : undefined },
+      { type: "button", className: `smania-lib-item${o.active ? " is-active" : ""}${o.key === "test" ? " is-local" : ""}`, role: "listitem", "data-uri": o.key, title: o.external ? "Opens in Spotify" : o.name, "aria-current": o.active ? "true" : undefined },
       o.img ? el("img", { className: "smania-lib-img", src: o.img, alt: "", loading: "lazy" }) : el("span", { className: "smania-lib-img is-sleeve", "aria-hidden": "true" }, o.key === "test" ? "♫" : (o.name[0]?.toUpperCase() ?? "♪")),
       el("span", { className: "smania-lib-text" }, el("span", { className: "smania-lib-name" }, o.name), el("span", { className: "smania-lib-sub" }, o.sub)),
       o.external ? el("span", { className: "smania-lib-ext", "aria-hidden": "true" }, "↗") : null,
@@ -370,8 +457,8 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
     renderDetail();
     updatePreview();
     keysHint.textContent = isLocal()
-      ? "↑ ↓  move  ·  ← →  song  ·  Enter  play / open folder  ·  P  practice  ·  F2  random  ·  /  search"
-      : "↑ ↓  scroll  ·  Enter  play  ·  P  practice  ·  F2  random  ·  /  search  ·  S  settings";
+      ? "↑ ↓  move  ·  ← →  song  ·  Enter  play / open folder  ·  P  practice  ·  F1  mods  ·  F2  random  ·  /  search"
+      : "↑ ↓  scroll  ·  Enter  play  ·  P  practice  ·  F1  mods  ·  F2  random  ·  /  search  ·  S  settings";
   }
 
   /** Preview the selected song (Spotify tracks only), after a short delay. */
@@ -439,6 +526,7 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
         tag,
       );
     }
+    row.dataset["key"] = it.key;
     row.addEventListener("click", () => {
       const at = items.findIndex((x) => x.key === it.key);
       if (at < 0) return;
@@ -614,17 +702,23 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
       );
       actions.append(playBtn, el("div", { className: "smania-detail-row" }, practiceBtn, rates));
     }
+    actions.append(modsPanel());
     if (isSpotify && ctx.opts.spotifyAnalysis) {
-      const gen = el("button", { type: "button", className: rec ? "smania-btn is-ghost" : "smania-btn is-play" }, rec ? "Regenerate charts" : "Generate charts");
+      // Regenerating makes the next variation (deterministic, replaces this song's charts).
+      const prevParams = rec?.kind === "generated" ? (rec.chart.meta.generator?.params as { variation?: number } | undefined) : undefined;
+      const nextVariation = rec?.kind === "generated" ? (prevParams?.variation ?? 0) + 1 : 0;
+      const gen = el("button", { type: "button", className: rec ? "smania-btn is-ghost" : "smania-btn is-play", title: rec ? "Make a new variation of this song's charts with the chosen style" : "" }, rec ? "Regenerate charts" : "Generate charts");
+      const styleSel = el("select", { className: "smania-style-select", "aria-label": "Chart style", title: STYLE_HINTS[ctx.settings.chartStyle] }, ...CHART_STYLES.map((st) => el("option", { value: st }, `Style: ${STYLE_LABELS[st]}`)));
+      styleSel.value = ctx.settings.chartStyle;
+      styleSel.addEventListener("change", () => {
+        ctx.setSettings({ ...ctx.settings, chartStyle: styleSel.value as ChartStyle });
+        styleSel.title = STYLE_HINTS[styleSel.value as ChartStyle];
+      });
       gen.addEventListener("click", async () => {
         gen.disabled = true;
         say("Reading Spotify's analysis for this track…");
         try {
-          const a = await ctx.opts.spotifyAnalysis!(e.trackUri!);
-          if (!a) return say("Spotify has no audio analysis for this track, so charts can't be generated for it.", true);
-          const set = generateChartSet(a, { trackId: e.trackUri, title: e.title, artist: e.artists, album: e.album, source: "spotify-analysis" });
-          await ctx.chartLib.save(set);
-          await ctx.refreshCharts();
+          const set = await generateForTrack(ctx, { uri: e.trackUri!, title: e.title, artists: e.artists, album: e.album }, { style: ctx.settings.chartStyle, variation: nextVariation });
           e.charts = ctx.chartRecords.filter((r) => r.chart.meta.trackId === e.trackUri);
           const cache = ctx.sel.trackCache.get(ctx.sel.current.id);
           if (cache) for (const x of cache) if (x.trackUri === e.trackUri) x.charts = e.charts;
@@ -633,12 +727,21 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
           rebuild();
           afterMove();
         } catch (err) {
-          say(`Generation failed: ${err instanceof Error ? err.message : String(err)}`, true);
+          say(err instanceof Error && /analysis|Spotify/.test(err.message) ? err.message : `Generation failed: ${err instanceof Error ? err.message : String(err)}`, true);
         } finally {
           gen.disabled = false;
         }
       });
-      actions.append(gen);
+      actions.append(el("div", { className: "smania-detail-row smania-gen-row" }, gen, styleSel));
+    }
+    const code = rec ? encodeShareCode(rec.chart) : null;
+    if (code) {
+      const share = el("button", { type: "button", className: "smania-btn is-ghost", title: "Anyone with spotify!mania can rebuild this exact chart from the code" }, "Copy share code");
+      share.addEventListener("click", async () => {
+        const ok = await copyText(code);
+        say(ok ? `Copied: ${code}` : `Share code: ${code}`);
+      });
+      actions.append(share);
     }
     if (isSpotify) {
       const listen = el("button", { type: "button", className: "smania-btn" }, "Play in Spotify");
@@ -670,15 +773,42 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
         el(
           "dd",
           null,
-          !rec ? "—" : rec.kind === "generated" ? `Generated (${ch!.meta.source === "spotify-analysis" ? "Spotify analysis" : "local audio analysis"})` : `${KIND_LABELS[rec.kind]}${ch!.meta.creator ? ` · by ${ch!.meta.creator}` : ""}`,
+          !rec ? "—" : rec.kind === "generated" ? generatedLabel(ch!) : `${KIND_LABELS[rec.kind]}${ch!.meta.creator ? ` · by ${ch!.meta.creator}` : ""}`,
         ),
       ),
       diffRow,
       rec ? pbBlock(rec) : "",
+      rec ? ghostPicker(rec) : "",
+      rec && pbOf(rec) ? statsPanel(rec) : "",
       !rec && isSpotify ? el("p", { className: "smania-note" }, ctx.opts.spotifyAnalysis ? "No chart for this song yet. Generate one from Spotify's analysis, play the test chart in sync, or just listen." : "No chart for this song yet.") : "",
       actions,
       note,
     );
+  }
+
+  /** Mods for the next runs (a native disclosure, so it stays small when closed). */
+  function modsPanel(): HTMLElement {
+    const active = ctx.settings.mods;
+    const d = el("details", { className: "smania-mods" });
+    d.open = modsOpen;
+    d.addEventListener("toggle", () => (modsOpen = d.open));
+    d.append(
+      el("summary", null, "Mods", active.length ? el("span", { className: "smania-mods-on" }, modsLabel(active)) : el("span", { className: "smania-mods-off" }, "none")),
+      el(
+        "div",
+        { className: "smania-mods-grid" },
+        ...MODS.map((m) => {
+          const b = el("button", { type: "button", className: "smania-mod", "aria-pressed": String(active.includes(m.id)), title: m.hint }, el("b", null, m.short), el("span", null, m.label));
+          b.addEventListener("click", () => {
+            ctx.setSettings({ ...ctx.settings, mods: toggleMod(ctx.settings.mods, m.id) });
+            renderDetail();
+          });
+          return b;
+        }),
+      ),
+      el("p", { className: "smania-set-desc" }, "Lane mods and Hidden/Sudden still count toward personal bests; a failed run doesn't."),
+    );
+    return d;
   }
 
   /** Personal best of the chosen difficulty (this exact chart version). */
@@ -699,6 +829,28 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
         el("span", null, `${(pb.best.accuracy * 100).toFixed(2)}% · ${pb.best.maxCombo} combo${pb.best.fullCombo ? " · FC" : ""} · ${pb.plays} play${pb.plays === 1 ? "" : "s"}`),
       ),
     );
+  }
+
+  /** Analytics for the chosen chart (collapsed by default; remembers being open). */
+  function statsPanel(rec: ChartRecord): HTMLElement {
+    const d = el("details", { className: "smania-stats" });
+    d.open = statsOpen;
+    const fill = () => d.open && d.childElementCount < 2 && d.append(chartAnalytics(rec.chart, ctx.settings.windows.perfect));
+    d.addEventListener("toggle", () => ((statsOpen = d.open), fill()));
+    d.append(el("summary", null, "Stats for this chart"));
+    fill();
+    return d;
+  }
+
+  /** Which recorded run to race on this chart (only runs recorded with ghosts; none = nothing shown). */
+  function ghostPicker(rec: ChartRecord): HTMLElement | string {
+    const all = ghostsFor(rec.chart);
+    if (!all.length) return "";
+    const current = pickGhost(rec.chart, ctx.settings.ghostSource);
+    const sel2 = el("select", { className: "smania-style-select", "aria-label": "Ghost" }, el("option", { value: "off" }, "Ghost: off"), ...all.map((g) => el("option", { value: g.run.id }, `Ghost: ${g.label} · ${g.run.score.toLocaleString("en-US")}${g.run.mods.length ? ` · ${modsLabel(g.run.mods as never)}` : ""}`)));
+    sel2.value = current?.run.id ?? "off";
+    sel2.addEventListener("change", () => setGhostChoice(rec.chart, sel2.value));
+    return el("div", { className: "smania-detail-row smania-ghost-row" }, sel2, el("span", { className: "smania-set-desc" }, `${all.length} recorded run${all.length === 1 ? "" : "s"}`));
   }
 
   function chosenRecord(e: Entry): ChartRecord | null {
@@ -738,6 +890,88 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
       ctx.play(ctx.charts[1] ?? ctx.charts[0]!, false, { uri: e.trackUri, title: e.title, artists: e.artists, contextUri: contextUri() });
     } else listenIn(e, say);
   }
+
+  // ---------- Context menus ----------
+  const flashEl = el("div", { className: "smania-flash", role: "status", hidden: true });
+  c.append(flashEl);
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  const flash = (msg: string) => {
+    flashEl.textContent = msg;
+    flashEl.hidden = false;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => (flashEl.hidden = true), 2400);
+  };
+  const DIFFS = ["Beginner", "Easy", "Normal", "Hard", "Expert"];
+  const byDiff = (rs: readonly ChartRecord[]) => [...rs].sort((a, b) => DIFFS.indexOf(a.chart.meta.difficulty) - DIFFS.indexOf(b.chart.meta.difficulty) || chartStars(a.chart) - chartStars(b.chart));
+  /** Selects row `key` (and, for a song, the given difficulty) the same way a click does. */
+  const focusRow = (key: string, rec?: ChartRecord) => {
+    const at = items.findIndex((x) => x.key === key);
+    if (rec) {
+      const it = items[at];
+      if (it && it.kind !== "folder") ctx.sel.diffChoice.set(it.entry.key, rec.chart.id!);
+      const diffAt = items.findIndex((x) => x.kind === "diff" && x.record === rec);
+      if (diffAt >= 0) return jump(diffAt);
+    }
+    if (at >= 0 && at !== sel) jump(at, "chosen");
+    else renderDetail();
+  };
+  function rowMenu(row: HTMLElement): MenuEntry[] | null {
+    const it = items.find((x) => x.key === row.dataset["key"]);
+    if (!it) return null;
+    if (it.kind === "folder") return [{ label: it.open ? "Collapse folder" : "Open folder", icon: "▸", action: () => toggleFolder(it) }];
+    const e = it.entry;
+    const rec = it.kind === "diff" ? it.record : chosenRecord(e);
+    const spotifyTrack = e.trackUri?.startsWith("spotify:track:") ? e.trackUri : null;
+    const run = (practice: boolean) => () => {
+      focusRow(it.key, rec ?? undefined);
+      primary(practice, (m) => flash(m));
+    };
+    const codes = byDiff(e.charts).map((r) => ({ r, code: encodeShareCode(r.chart) })).filter((x) => x.code);
+    const deletable = rec && !ctx.chartLib.isBuiltin(rec.chart.id!) ? rec : null;
+    const list: (MenuEntry | null)[] = [
+      { label: rec ? `Play ${rec.chart.meta.difficulty}` : spotifyTrack ? "Listen in Spotify" : "Play", icon: "▶", hint: "Enter", action: run(false) },
+      rec ? { label: "Practice", icon: "◷", hint: "P", action: run(true) } : null,
+      e.charts.length > 1 ? { label: "Choose difficulty", icon: "★", submenu: byDiff(e.charts).map((r) => ({ label: r.chart.meta.difficulty, hint: `★ ${fmtStars(chartStars(r.chart))}${r === rec ? " ✓" : ""}`, action: () => focusRow(it.key, r) })) } : null,
+      "-",
+      rec && spotifyTrack ? { label: "Listen in Spotify", icon: "♪", action: () => listenIn(e, (m) => flash(m)) } : null,
+      spotifyTrack && ctx.opts.library ? { label: "Add to queue", icon: "+", action: () => controls.addToQueue(spotifyTrack).then(() => flash("Added to queue"), () => flash("Couldn't add to queue")) } : null,
+      "-",
+      rec && pbOf(rec) ? { label: "Stats for this chart", icon: "◆", action: () => ((statsOpen = true), focusRow(it.key, rec)) } : null,
+      { label: "Copy", icon: "⧉", submenu: [
+        { label: "Title and artist", action: async () => flash((await copy(`${e.title} — ${e.artists}`)) ? "Copied" : "Couldn't copy") },
+        ...(spotifyTrack ? [{ label: "Spotify link", action: async () => flash((await copy(`https://open.spotify.com/track/${spotifyTrack.slice(14)}`)) ? "Copied" : "Couldn't copy") }] : []),
+        ...codes.map(({ r, code }) => ({ label: `Share code · ${r.chart.meta.difficulty}`, action: async () => flash((await copy(code!)) ? `Copied ${code}` : `Share code: ${code}`) })),
+      ] },
+      "-",
+      deletable ? { label: `Delete ${deletable.chart.meta.difficulty} chart`, icon: "✕", danger: true, confirm: "Click again to delete", action: async () => {
+        await ctx.chartLib.remove(deletable.chart.id!);
+        await ctx.refreshCharts();
+        e.charts = e.charts.filter((r) => r !== deletable);
+        songEntries.clear();
+        rebuild();
+        afterMove();
+        flash("Chart deleted");
+      } } : null,
+    ];
+    return list.filter((x): x is MenuEntry => !!x);
+  }
+  bindContextMenu(wheel, (row) => rowMenu(row), ".smania-wheel-row");
+  // Library rail in song select: same actions as the sidebar (open, random song, listen, copy).
+  bindContextMenu(libList, (b) => {
+    const uri = b.dataset["uri"];
+    if (!uri) return null;
+    if (uri === "test") return [{ label: "Open Local charts", icon: "◎", action: () => b.click() }];
+    const it = ctx.sel.libItems?.find((x) => x.uri === uri);
+    const name = it?.name ?? b.textContent ?? "";
+    const entries: (MenuEntry | null)[] = [
+      { label: "Open in song select", icon: "◎", action: () => b.click() },
+      it && (it.type === "playlist" || it.type === "collection") ? { label: "Play a random song", icon: "⚄", action: () => b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })) } : null,
+      /^spotify:(playlist|album):/.test(uri) ? { label: "Listen in Spotify", icon: "♪", action: () => void controls.play(uri).catch(() => flash("Couldn't start playback")) } : null,
+      "-",
+      { label: "Copy name", icon: "⧉", action: async () => flash((await copy(name)) ? "Copied" : "Couldn't copy") },
+    ];
+    return entries.filter((x): x is MenuEntry => !!x);
+  }, ".smania-lib-item");
 
   // ---------- Input ----------
   let wheelAccum = 0;
@@ -797,6 +1031,11 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
     },
     KeyP: () => primary(true),
     F2: (e) => (e.preventDefault(), randomSong()),
+    F1: (e) => {
+      e.preventDefault();
+      modsOpen = !modsOpen;
+      renderDetail();
+    },
     KeyS: () => ctx.go.settings(),
     Slash: (e) => (e.preventDefault(), filterInput.focus()),
   });
@@ -834,4 +1073,15 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
     settle.forEach(clearTimeout);
     wheel.removeEventListener("wheel", onWheel);
   };
+}
+
+/** "Generated (Spotify analysis) · Technical · variation 2 · song potential: high". */
+function generatedLabel(c: import("../../core/chart/chart.ts").Chart): string {
+  const p = (c.meta.generator?.params ?? {}) as { style?: ChartStyle; variation?: number; potential?: { label?: string } };
+  return [
+    `Generated (${c.meta.source === "spotify-analysis" ? "Spotify analysis" : "local audio analysis"})`,
+    p.style && p.style !== "balanced" ? STYLE_LABELS[p.style] : "",
+    p.variation ? `variation ${p.variation}` : "",
+    p.potential?.label ? `song potential: ${p.potential.label}` : "",
+  ].filter(Boolean).join(" · ");
 }

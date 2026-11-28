@@ -9,7 +9,8 @@
 
 import type { Lane } from "../../core/chart/chart.ts";
 import type { NoteEvent } from "./rhythm-select.ts";
-import type { PatternFamily, Profile } from "./profiles.ts";
+import { STYLES, type PatternFamily, type Profile, type StyleRules } from "./profiles.ts";
+import type { SectionPotential } from "./potential.ts";
 
 export interface PlacedNote {
   t: number;
@@ -27,7 +28,17 @@ interface Motif {
   start: number;
 }
 
-const BASE_WEIGHT: Record<PatternFamily, number> = { walk: 1, alternate: 1, stairs: 1, trill: 0.8, zigzag: 0.8, roll: 0.6, jumptrill: 0.3 };
+const BASE_WEIGHT: Record<PatternFamily, number> = { walk: 1, alternate: 1, stairs: 1, trill: 0.8, zigzag: 0.8, roll: 0.6, jumptrill: 0.3, split: 0.7, anchor: 0.5, jumpstream: 0.5 };
+/** Families suited to drum-led passages, to melodic passages, and to demanding sections. */
+const PERCUSSIVE: PatternFamily[] = ["trill", "jumptrill", "alternate", "jumpstream"];
+const MELODIC: PatternFamily[] = ["stairs", "walk", "split", "roll"];
+const DEMANDING: PatternFamily[] = ["anchor", "jumpstream", "roll", "split", "jumptrill"];
+
+/** Context for choosing patterns: what the section sounds like and the style. */
+export interface PatternContext {
+  potential?: SectionPotential[];
+  style?: StyleRules;
+}
 const hand = (l: number) => (l < 2 ? 0 : 1);
 const crossPartner = (l: number) => (l < 2 ? l + 2 : l - 2);
 
@@ -62,12 +73,27 @@ export function patternLanes(family: PatternFamily, n: number, start: number, di
       for (let i = 0; i < n; i++) out.push(cyc[(k + i) % 4]!);
       return out;
     }
+    case "split": {
+      // Outer–inner alternation: 0 3 1 2 (or mirrored).
+      const cyc = dir === 1 ? [0, 3, 1, 2] : [3, 0, 2, 1];
+      const k = Math.max(0, cyc.indexOf(start));
+      for (let i = 0; i < n; i++) out.push(cyc[(k + i) % 4]!);
+      return out;
+    }
+    case "anchor": {
+      // One lane on every other note while the other notes walk the remaining lanes.
+      const others = [0, 1, 2, 3].filter((l) => l !== start);
+      if (dir === -1) others.reverse();
+      for (let i = 0; i < n; i++) out.push(i % 2 === 0 ? start : others[(i >> 1) % 3]!);
+      return out;
+    }
     case "alternate": {
       // Hands alternate; fingers alternate within each hand (1,2,0,3,…).
       const left = [1, 0];
       const right = [2, 3];
+      // Start on the finger the run begins with, so short runs reach the outer lanes too.
       let h = hand(start);
-      const idx = [0, 0];
+      const idx = [start === 0 ? 1 : 0, start === 3 ? 1 : 0];
       for (let i = 0; i < n; i++) {
         out.push(h === 0 ? left[idx[0]!++ % 2]! : right[idx[1]!++ % 2]!);
         h = 1 - h;
@@ -86,7 +112,9 @@ export interface RepeatInfo {
   barBase: (segment: number) => number;
 }
 
-export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number, beatMs: number, repeats?: RepeatInfo): { notes: PlacedNote[]; families: Record<string, number>; motifReuse: number; dropped: number; copied: number } {
+export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number, beatMs: number, repeats?: RepeatInfo, pctx: PatternContext = {}): { notes: PlacedNote[]; families: Record<string, number>; motifReuse: number; dropped: number; copied: number } {
+  const style = pctx.style ?? STYLES.balanced;
+  let lastShape = "";
   const notes: PlacedNote[] = [];
   const busyUntil = [-Infinity, -Infinity, -Infinity, -Infinity];
   const laneLast = [-Infinity, -Infinity, -Infinity, -Infinity];
@@ -144,7 +172,10 @@ export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number,
       put(e.t, primary, e, "walk");
       return;
     }
-    const shape = valid[Math.floor(rand() * valid.length)]!;
+    const fresh = valid.filter((s2) => s2.join() !== lastShape);
+    const pool = fresh.length ? fresh : valid;
+    const shape = pool[Math.floor(rand() * pool.length)]!;
+    lastShape = shape.join();
     for (const l of shape) put(e.t, l, e, "chord"); // chords never carry holds
     prevLane = primary;
   };
@@ -155,13 +186,15 @@ export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number,
     let want: number;
     if (prevLane < 0 || gap >= 2 * e.slot.beatLen) {
       want = Math.max(0, Math.min(3, Math.floor(pitch * 4)));
+      // Flow: after a gap, re-enter next to where the hands were.
+      if (style.smooth && prevLane >= 0 && Math.abs(want - prevLane) > 1) want = prevLane + Math.sign(want - prevLane);
       if (e.slot.onset?.band === "low" && e.slot.metric >= 0.8) want = want < 2 ? 0 : 3; // bass accents on the outside
     } else {
       const dp = pitch - prevPitch;
       const step = Math.abs(dp) > 0.04 ? Math.sign(dp) * (Math.abs(dp) > 0.15 ? 2 : 1) : 0;
       // Same register: switch hands (same finger or mirrored finger).
-      if (step === 0) want = rand() < 0.5 ? crossPartner(prevLane) : 3 - prevLane;
-      else want = prevLane + step;
+      if (step === 0) want = style.smooth ? (prevLane < 3 && (prevLane === 0 || rand() < 0.5) ? prevLane + 1 : prevLane - 1) : rand() < 0.5 ? crossPartner(prevLane) : 3 - prevLane;
+      else want = prevLane + (style.smooth ? Math.sign(step) : step);
       if (want < 0) want = -want;
       if (want > 3) want = 6 - want;
       want = Math.max(0, Math.min(3, want));
@@ -197,30 +230,50 @@ export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number,
       i++;
       continue;
     }
-    // Find an evenly spaced run of single notes in this phrase.
+    // A run: an evenly spaced stream of single notes, or (failing that) an uneven
+    // burst whose gaps all stay under ~half a beat (syncopated figures).
     let j = i + 1;
     const spacing = (events[i + 1]?.t ?? Infinity) - e.t;
-    if (e.size === 1 && e.holdEnd === undefined && spacing <= e.slot.beatLen * 0.55) {
-      while (
-        j < events.length &&
-        events[j]!.size === 1 &&
-        events[j]!.holdEnd === undefined &&
-        events[j]!.slot.segment === curSeg &&
-        Math.abs(events[j]!.t - events[j - 1]!.t - spacing) <= spacing * 0.12
-      )
-        j++;
+    const single = (x: NoteEvent | undefined) => !!x && x.size === 1 && x.holdEnd === undefined && x.slot.segment === curSeg;
+    let even = true;
+    if (single(e) && spacing <= e.slot.beatLen * 0.55) {
+      while (j < events.length && single(events[j]) && Math.abs(events[j]!.t - events[j - 1]!.t - spacing) <= spacing * 0.12) j++;
+      if (j - i < 4) {
+        let k = i + 1;
+        while (k < events.length && single(events[k]) && events[k]!.t - events[k - 1]!.t <= e.slot.beatLen * 0.55) k++;
+        if (k - i >= 4) {
+          j = k;
+          even = false;
+        }
+      }
     }
     const n = j - i;
-    const runFamilies = p.families.filter((f) => f !== "walk" && (f === "alternate" || f === "stairs" ? n >= 3 : f === "roll" ? n >= 6 : n >= 4));
+    const sp = pctx.potential?.[curSeg];
+    const pot = sp?.value ?? 0.35;
+    // A style weight of 0 removes a family (e.g. hand-crossing shapes in flow).
+    const allowed = [...p.families, ...(pot >= p.technicalFrom - style.technicalBias ? p.technical : [])].filter((f) => (style.family[f] ?? 1) > 0);
+    const runFamilies = allowed.filter((f) => {
+      if (f === "walk") return false;
+      // Uneven bursts only take shapes that don't rely on a steady pulse.
+      if (!even && f !== "alternate" && f !== "stairs" && f !== "split" && f !== "zigzag") return false;
+      if (f === "anchor") return n >= 5 && 2 * spacing >= p.jackMinMs;
+      if (f === "jumpstream") return n >= 6 && spacing >= 105;
+      return f === "alternate" || f === "stairs" ? n >= 3 : f === "roll" ? n >= 6 : n >= 4;
+    });
     if (n < 3 || !runFamilies.length) {
       walk(e);
       i++;
       continue;
     }
     const run = events.slice(i, j);
-    const key = `${n}|${Math.round((spacing / beatMs) * 12)}|${e.slot.barPos}`;
+    const key = `${n}|${even ? Math.round((spacing / beatMs) * 12) : "u"}|${e.slot.barPos}`;
     let motif = segMotifs.get(key);
-    if (motif) motifReuse++;
+    if (motif) {
+      motifReuse++;
+      // Repeat with variation: in the second half of each 8-bar phrase a reused motif is mirrored (A A′).
+      const barInSeg = e.slot.bar - (repeats?.barBase(curSeg) ?? 0);
+      if (Math.floor(barInSeg / 4) % 2 === 1) motif = { ...motif, dir: motif.dir === 1 ? -1 : 1, start: 3 - motif.start };
+    }
     else {
       const past = pastMotifs.get(key);
       if (past && runFamilies.includes(past.family)) {
@@ -231,7 +284,14 @@ export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number,
         const pitchOf = (x: NoteEvent) => x.slot.onset?.pitch ?? 0.5;
         const trend = run.slice(half).reduce((a, x) => a + pitchOf(x), 0) / (n - half) - run.slice(0, half).reduce((a, x) => a + pitchOf(x), 0) / Math.max(1, half);
         const dir: 1 | -1 = trend > 0.03 ? 1 : trend < -0.03 ? -1 : rand() < 0.5 ? 1 : -1;
-        const weights = runFamilies.map((f) => (BASE_WEIGHT[f] ?? 0.5) * (f === lastFamily ? 0.35 : 1) * (f === "jumptrill" && spacing < 140 ? 0 : 1));
+        const ctxW = (f: PatternFamily) => {
+          let w = 1;
+          if (sp && sp.percussive > 0.6 && PERCUSSIVE.includes(f)) w *= 1.4;
+          if (sp && sp.melody > 0.45 && MELODIC.includes(f)) w *= 1.4;
+          if (DEMANDING.includes(f)) w *= pot >= 0.55 ? 1.35 : pot < 0.3 ? 0.5 : 1;
+          return w * (style.family[f] ?? 1);
+        };
+        const weights = runFamilies.map((f) => (BASE_WEIGHT[f] ?? 0.5) * ctxW(f) * (f === lastFamily ? 0.35 : 1) * (f === "jumptrill" && spacing < 140 ? 0 : 1));
         let r = rand() * weights.reduce((a, w) => a + w, 0);
         let family = runFamilies[0]!;
         for (let k = 0; k < runFamilies.length; k++) if ((r -= weights[k]!) <= 0) ((family = runFamilies[k]!), (k = 99));
@@ -241,7 +301,28 @@ export function assignLanes(events: NoteEvent[], p: Profile, rand: () => number,
       segMotifs.set(key, motif);
     }
     lastFamily = motif.family;
-    if (motif.family === "jumptrill") {
+    if (motif.family === "jumpstream") {
+      let single = motif.start;
+      run.forEach((x, k) => {
+        if (k % 2 === 0) {
+          const shapes = [[0, 2], [1, 3], [0, 3], [1, 2]].filter((sh) => !sh.includes(single) && sh.join() !== lastShape && sh.every((l) => free(l, x.t)));
+          const sh = shapes[Math.floor(rand() * shapes.length)];
+          if (sh) {
+            lastShape = sh.join();
+            for (const l of sh) put(x.t, l, x, "jumpstream");
+            return;
+          }
+          walk(x);
+          return;
+        }
+        single = patternLanes("stairs", 1, (single + motif!.dir + 4) % 4, motif!.dir)[0]!;
+        const lane = pickLane(single, x.t, notes.length ? [notes[notes.length - 1]!.lane] : []);
+        if (lane < 0) return void dropped++;
+        put(x.t, lane, x, "jumpstream");
+        single = lane;
+      });
+      prevLane = notes[notes.length - 1]?.lane ?? prevLane;
+    } else if (motif.family === "jumptrill") {
       const shapes = rand() < 0.5 ? [[0, 1], [2, 3]] : [[0, 2], [1, 3]];
       run.forEach((x, k) => {
         const shape = shapes[(k + (motif!.dir === 1 ? 0 : 1)) % 2]!;

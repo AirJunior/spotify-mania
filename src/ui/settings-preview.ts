@@ -11,11 +11,13 @@ import { CHART_FORMAT, type Chart, type Lane, type Note } from "../core/chart/ch
 import { Game } from "../core/gameplay/game.ts";
 import { FrameLoop } from "../app/frame-loop.ts";
 import { PlayfieldRenderer, SIDE_TEXT_ROOM } from "../render/playfield.ts";
+import { chartSignal } from '../render/environment.ts';
+import { mountEnvironment } from './environment-setup.ts';
 import type { Settings } from "../settings/settings.ts";
 import { playfieldConfig } from "./appearance.ts";
 import { el } from "./dom.ts";
 
-function demoChart(): Chart {
+export function demoChart(): Chart {
   const notes: Note[] = [];
   const beat = 400;
   const at = (b: number) => 600 + Math.round(b * beat);
@@ -30,7 +32,9 @@ function demoChart(): Chart {
     version: 2,
     id: "settings-preview",
     meta: { trackId: null, title: "Preview", artist: "Spotify Mania", durationMs: at(10.5), difficulty: "Preview", source: "builtin" },
-    timing: { offsetMs: 0, bpm: [] },
+    timing: { offsetMs: 0, bpm: [{ t: 600, bpm: 150 }] },
+    // Bars and a phrase change, so the environment preview shows rhythm and phrase reactions.
+    events: [0, 4, 8].map((b) => ({ t: at(b), type: "downbeat" })).concat([{ t: at(0), type: "phrase" }, { t: at(7.5), type: "phrase" }]),
     notes,
   };
 }
@@ -55,6 +59,9 @@ export function mountPreview(host: HTMLElement, initial: Settings): { update(s: 
   const chart = demoChart();
   let settings = initial;
   const renderer = new PlayfieldRenderer(stage, { ...playfieldConfig(settings), heightRatio: 1 });
+  // The same environment renderer as the game, driven by the demo chart's beat grid (the preview has no music).
+  const env = mountEnvironment(field, stage, settings);
+  env.renderer.setSignal(chartSignal(chart));
   let game!: Game;
   let next = 0;
   const releases: { at: number; lane: Lane }[] = [];
@@ -85,6 +92,7 @@ export function mountPreview(host: HTMLElement, initial: Settings): { update(s: 
       onJudgement: (lane, j, part, delta) => renderer.onJudgement(lane, j, part, delta, performance.now()),
     });
     renderer.reset();
+    env.restart();
     next = 0;
     releases.length = 0;
     game.start(now);
@@ -108,6 +116,7 @@ export function mountPreview(host: HTMLElement, initial: Settings): { update(s: 
     }
     game.tick(now);
     renderer.draw(game, now);
+    env.draw(game.songTime(now), now, true);
     const sc = game.session.score;
     if (sc.score !== lastScore) {
       lastScore = sc.score;
@@ -121,12 +130,14 @@ export function mountPreview(host: HTMLElement, initial: Settings): { update(s: 
     update(s) {
       settings = s;
       renderer.setConfig({ ...playfieldConfig(s), heightRatio: 1 });
+      env.update(s);
       layout();
     },
     dispose() {
       loop.stop();
       resize.disconnect();
       renderer.dispose();
+      env.dispose();
     },
   };
 }

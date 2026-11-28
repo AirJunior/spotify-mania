@@ -364,3 +364,16 @@
 .sms-mini:disabled { opacity: 0.45; cursor: not-allowed; }
 .sms-pcard.is-active { box-shadow: inset 0 0 0 2px var(--sm-accent); }
 .sms-inuse { margin-left: 8px; font: 800 10px/1 var(--sm-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--sm-accent); vertical-align: 2px; }
+
+/* Environment style thumbnails (live, same renderer as the game). */
+.sms-envs { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); justify-self: stretch; width: 100%; }
+.sms-env-thumb { position: relative; width: 112px; height: 68px; border-radius: 4px; overflow: hidden; background: #0b0918; }
+.sms-env-thumb > .smania-env { position: absolute; inset: 0; }
+.sms-env-lanes { position: absolute; z-index: 1; left: 38%; width: 24%; top: 4px; bottom: 8px; background: rgba(20, 16, 36, 0.85); box-shadow: inset 0 -2px 0 rgba(255, 244, 222, 0.6); }
+
+/* Achievement-locked cosmetics. */
+.sms-skin.is-locked { cursor: help; color: var(--sm-muted); }
+.sms-skin.is-locked canvas, .sms-skin.is-locked .sms-env-thumb { filter: grayscale(0.85) brightness(0.6); }
+.sms-lock { font: 600 11px/1.2 var(--sm-ui); color: var(--sm-muted); text-align: center; }
+.sms-lock[hidden] { display: none; }
+.sms-pcard .smania-btn.is-play:disabled { opacity: 0.6; cursor: help; }

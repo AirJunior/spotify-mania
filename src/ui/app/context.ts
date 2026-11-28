@@ -10,7 +10,7 @@ import type { PlaybackSource } from "../../platform/playback.ts";
 import type { Settings } from "../../settings/settings.ts";
 import { el } from "../dom.ts";
 import type { GameAppOptions } from "../game-app.ts";
-import type { RunResult } from "../game-screen.ts";
+import type { MarathonHud, RunResult } from "../game-screen.ts";
 import type { BrowseState } from "../library-controls.ts";
 import type { LocalBrowseState } from "./local-browser.ts";
 import { artFor, rememberArt } from "../art-cache.ts";
@@ -29,6 +29,14 @@ export interface Entry {
 
 /** A song list shown on the wheel (local charts, a playlist, search results…). */
 export type Source = { id: string; name: string; list: LibraryList | null; preset?: LibraryTrack[]; /** Spotify context (playlist/album/Liked Songs) to play tracks in. */ contextUri?: string };
+
+/** Overrides for one run (the marathon drives its own flow between songs). */
+export interface RunExtras {
+  marathon?: MarathonHud;
+  onFinish?: (r: RunResult) => void;
+  onQuit?: () => void;
+  onEndMarathon?: () => void;
+}
 
 export type RunTrack = { uri: string; title: string; artists: string; /** Play inside this Spotify context (playlist/album). */ contextUri?: string | undefined };
 
@@ -67,7 +75,9 @@ export interface AppContext {
   /** Window keydown shortcuts (ignored while typing); returns a remover. */
   keys(map: Record<string, (e: KeyboardEvent) => void>): () => void;
   /** Starts a run (Spotify-synced when a track is given). */
-  play(chart: Chart, practice: boolean, track?: RunTrack | null, external?: PlaybackSource | null): void;
+  play(chart: Chart, practice: boolean, track?: RunTrack | null, external?: PlaybackSource | null, run?: RunExtras): void;
+  /** Shows a screen the app doesn't name (marathon screens). */
+  showScreen(name: string, mount: (container: HTMLElement) => () => void): void;
   /** Plays a chart the right way for its song: Spotify sync, local audio file, or simulated. */
   playChart(chart: Chart, practice: boolean, onNeedsAudio: (msg: string) => void, contextUri?: string): void;
   /** Lets the user supply the audio file for an audio-file chart, then plays it. */
@@ -81,6 +91,7 @@ export interface AppContext {
     select(): void;
     results(r: RunResult): void;
     charts(): void;
+    achievements(): void;
     settings(): void;
     calibration(): void;
     studio(): void;

@@ -45,6 +45,8 @@ export interface LibrarySource {
   tracks(list: LibraryList): Promise<LibraryTrack[]>;
   /** Starts the track in Spotify (music only; no gameplay sync). */
   play(trackUri: string, contextUri?: string): Promise<void>;
+  /** One track's details (title, artists, album, art), or null when it can't be looked up. */
+  track?(trackUri: string): Promise<LibraryTrack | null>;
 }
 
 type Rec = Record<string, unknown>;
@@ -268,6 +270,18 @@ export class SpotifyLibrary implements LibrarySource {
       res = await fetchAllPages((offset, limit) => getContents(uri, { limit, offset }));
     }
     return itemsOf(res).map(normalizeTrack).filter((t): t is LibraryTrack => t !== null);
+  }
+
+  async track(trackUri: string): Promise<LibraryTrack | null> {
+    const id = /^spotify:track:([A-Za-z0-9]{22})$/.exec(trackUri)?.[1];
+    const cosmos = (globalThis as { Spicetify?: { CosmosAsync?: { get(url: string): Promise<unknown> } } }).Spicetify?.CosmosAsync;
+    if (!id || !cosmos) return null;
+    try {
+      return normalizeTrack(await cosmos.get(`https://api.spotify.com/v1/tracks/${id}`));
+    } catch (e) {
+      console.warn("[Spotify Mania] track lookup failed:", describeError(e));
+      return null;
+    }
   }
 
   async play(trackUri: string, contextUri?: string): Promise<void> {

@@ -87,6 +87,17 @@ export class SyncedClock implements SongClock {
     }
   }
 
+  /**
+   * The player stopped or moved on at the very end of the song: keep counting on
+   * our own from where we are, so the last few notes can still be played.
+   */
+  coast(perfMs: number): void {
+    this.base = this.time(perfMs);
+    this.basePerf = perfMs;
+    this.advancing = true;
+    this.mode = "follow";
+  }
+
   /** Feed the latest player position. */
   ingest(a: PlayerAnchor, perfMs: number): IngestResult {
     const measured = a.advancing ? a.positionMs + (perfMs - a.atPerfMs) : a.positionMs;

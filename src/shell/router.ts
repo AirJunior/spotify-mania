@@ -15,6 +15,7 @@ export type Route =
   | { v: "lyrics" }
   | { v: "play" }
   | { v: "charts" }
+  | { v: "achievements" }
   | { v: "settings" }
   | { v: "studio" }
   | { v: "diagnostics" };
@@ -27,7 +28,7 @@ export function encodeRoute(r: Route): string {
   return `${APP_PATH}?${p.toString()}`;
 }
 
-const VIEWS = new Set(["home", "search", "library", "liked", "album", "artist", "playlist", "queue", "lyrics", "play", "charts", "settings", "studio", "diagnostics"]);
+const VIEWS = new Set(["home", "search", "library", "liked", "album", "artist", "playlist", "queue", "lyrics", "play", "charts", "achievements", "settings", "studio", "diagnostics"]);
 
 export function decodeRoute(search: string): Route {
   const p = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);

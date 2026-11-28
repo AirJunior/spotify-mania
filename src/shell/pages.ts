@@ -13,6 +13,8 @@ import { el } from "../ui/dom.ts";
 import { TYPE_LABELS, queryLibrary } from "../ui/library-model.ts";
 import { art, button, entityStrip, pageHead, status, trackList, type ShellCtx } from "./components.ts";
 import { mountLyricsPage } from "./lyrics-page.ts";
+import { bindContextMenu } from "../ui/context-menu.ts";
+import { chartCardMenu, collectionMenu } from "./menus.ts";
 import type { Route } from "./router.ts";
 import { browseState, libraryControls } from "../ui/library-controls.ts";
 import { likedContextUri } from "../integration/spicetify/controls.ts";
@@ -98,6 +100,7 @@ const ago = (t: number) => {
 const starPillEl = (s: number) => el("span", { className: `smania-stars is-${starBand(s)}` }, `★ ${fmtStars(s)}`);
 
 const home: Page = (host, { ctx, library, playback, chartLib }) => {
+  bindContextMenu(host, (b) => (b.dataset["chart"] ? chartCardMenu(ctx, { chartId: b.dataset["chart"], trackId: b.dataset["track"] || null, title: b.dataset["title"] ?? "", artist: b.dataset["artist"] ?? "" }) : null), ".sm-play-card, .sm-song-card");
   let records: ChartRecord[] = [];
   const hero = el("section", { className: "sm-hero is-home" });
   const renderHero = () => {
@@ -193,7 +196,7 @@ const home: Page = (host, { ctx, library, playback, chartLib }) => {
               ...recent.map((r) => {
                 const b = el(
                   "button",
-                  { type: "button", className: "sm-play-card", title: `Open ${r.title} (${r.difficulty}) in Local charts` },
+                  { type: "button", className: "sm-play-card", title: `Open ${r.title} (${r.difficulty}) in Local charts`, "data-chart": r.chartId, "data-track": r.trackId ?? "", "data-title": r.title, "data-artist": r.artist },
                   art(artFor(r.trackId), "sm-play-art", r.title),
                   el("span", { className: `sm-play-grade is-${r.best.grade.toLowerCase()}` }, r.best.grade),
                   el("span", { className: "sm-play-title" }, r.title),
@@ -227,7 +230,7 @@ const home: Page = (host, { ctx, library, playback, chartLib }) => {
                 const st = g.records.map((r) => chartStars(r.chart)).sort((a, b) => a - b);
                 const b = el(
                   "button",
-                  { type: "button", className: "sm-song-card" },
+                  { type: "button", className: "sm-song-card", "data-chart": g.records[Math.floor((g.records.length - 1) / 2)]!.chart.id, "data-track": g.trackId ?? "", "data-title": g.title, "data-artist": g.artist },
                   art(artFor(g.trackId), "sm-song-art", g.title),
                   el("span", { className: "sm-song-title" }, g.title),
                   el("span", { className: "sm-song-sub" }, g.artist),
@@ -378,7 +381,7 @@ const libraryPage: Page = (host, { ctx, library, chartLib }) => {
     const playable = it.type === "playlist" || it.type === "collection" || it.type === "album";
     const b = el(
       "div",
-      { className: `sm-lib-item is-${it.type}`, role: "listitem" },
+      { className: `sm-lib-item is-${it.type}`, role: "listitem", "data-uri": it.uri },
       el(
         "button",
         { type: "button", className: "sm-lib-open", title: `Open ${it.name}` },
@@ -447,6 +450,16 @@ const libraryPage: Page = (host, { ctx, library, chartLib }) => {
       libItems = items;
       renderFeatured(items, recs);
       const grid = el("div", { role: "list" });
+      bindContextMenu(
+        grid,
+        (b) => {
+          const it = items.find((x) => x.uri === b.dataset["uri"]);
+          if (!it) return null;
+          const random = it.type === "playlist" || it.type === "album" || it.type === "collection";
+          return collectionMenu(ctx, { uri: it.uri, name: it.name, kind: it.type }, random ? { playRandom: () => void playRandomFrom(ctx, library, it) } : {});
+        },
+        ".sm-lib-item",
+      );
       const controls = libraryControls(libBrowse, { viewStyle: "button", onChange: () => draw() });
       const count = el("span", { className: "sm-lib-count" });
       const controlsRow = el("div", { className: "sm-lib-controls" }, controls.chips, controls.search, controls.sort, controls.view, count);
@@ -550,7 +563,7 @@ const queuePage: Page = (host, { ctx, playback }) => {
     const next = catalog.queue();
     body.replaceChildren(
       now ? el("section", { className: "sm-strip" }, el("h2", { className: "smania-kicker" }, "Now playing"), trackList(ctx, [{ uri: now.uri, title: now.title, artists: now.artists, artistUris: [], album: now.album ?? "", albumUri: null, artUrl: now.artUrl, durationMs: now.durationMs, playable: !now.isLocal }], { listName: "Now playing" })) : "",
-      el("section", { className: "sm-strip" }, el("h2", { className: "smania-kicker" }, "Next up"), next.length ? trackList(ctx, next.slice(0, 50), { listName: "Queue" }) : status("Nothing queued. Use + on any song to add it.")),
+      el("section", { className: "sm-strip" }, el("h2", { className: "smania-kicker" }, "Next up"), next.length ? trackList(ctx, next.slice(0, 50), { listName: "Queue", queue: true }) : status("Nothing queued. Use + on any song to add it.")),
     );
   };
   draw();

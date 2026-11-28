@@ -1,6 +1,6 @@
 {
   "name": "spotify-mania",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A 4-lane rhythm game that runs inside Spotify as a Spicetify Custom App.",
   "type": "module",
@@ -14,7 +14,8 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm run build && npm test",
     "install-app": "node scripts/install.mjs",
-    "package": "npm run build && node scripts/package.mjs"
+    "package": "npm run build && node scripts/package.mjs",
+    "update": "node scripts/update.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

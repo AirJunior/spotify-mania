@@ -23,6 +23,8 @@ interface Ctx {
   slots: Slot[];
   beatMs: number;
   energy: (t: number) => number;
+  /** Keep lane distances (flow style): balance only by mirroring. */
+  keepAdjacency?: boolean;
 }
 
 const cross = (l: number) => (l < 2 ? l + 2 : l - 2);
@@ -109,7 +111,7 @@ export function refine(input: PlacedNote[], p: Profile, ctx: Ctx): { notes: Plac
   }
 
   // 3. Density cap (sliding 1 s window), removing the least salient notes.
-  const cap = Math.ceil(p.nps * 2.2);
+  const cap = p.peakNps;
   for (let changed = true; changed; ) {
     changed = false;
     for (let i = 0, j = 0; i < notes.length; i++) {
@@ -129,7 +131,7 @@ export function refine(input: PlacedNote[], p: Profile, ctx: Ctx): { notes: Plac
   const times = new Map<number, PlacedNote[]>();
   for (const n of notes) (times.get(n.t) ?? times.set(n.t, []).get(n.t)!).push(n);
   const chords = [...times.values()].filter((g) => g.length > 1).sort((a, b) => a[0]!.sal - b[0]!.sal);
-  const maxChords = Math.floor(times.size * Math.max(p.chordRate * 1.6, p.maxChord > 1 ? 0.02 : 0));
+  const maxChords = Math.floor(times.size * Math.max(p.chordRate * (p.chordsAtPhraseStartOnly ? 1.2 : 1.6), p.maxChord > 1 ? 0.02 : 0));
   for (let i = 0; i < chords.length - maxChords; i++) {
     const g = chords[i]!;
     for (const n of g.slice(1)) notes.splice(notes.indexOf(n), 1);
@@ -148,8 +150,11 @@ export function refine(input: PlacedNote[], p: Profile, ctx: Ctx): { notes: Plac
     const every = Math.max(p.minGapMs, ctx.beatMs * (p.maxLevel === 0 ? 2 : 1));
     let last = a.end ?? a.t;
     let lane = cross(a.lane);
-    for (const s of ctx.slots) {
-      if (s.t <= last + every || s.t >= b.t - every || s.level > 0) continue;
+    // Fill from real attacks first; plain beats only where the gap has none.
+    const inGap = ctx.slots.filter((s) => s.t > (a.end ?? a.t) && s.t < b.t);
+    const sounded = inGap.some((s) => s.onset && s.level <= p.maxLevel);
+    for (const s of inGap) {
+      if (s.t <= last + every || s.t >= b.t - every || (sounded ? !s.onset || s.level > p.maxLevel : s.level > 0)) continue;
       add.push({ t: s.t, lane: lane as Lane, sal: Math.max(0.05, s.sal), segment: s.segment, family: "walk" });
       lane = s.onset && (s.onset.pitch ?? 0.5) > 0.5 ? Math.min(3, lane + 1) : 3 - lane;
       last = s.t;
@@ -171,17 +176,23 @@ export function refine(input: PlacedNote[], p: Profile, ctx: Ctx): { notes: Plac
     const s = share();
     const imbalance = (x: number[]) => Math.max(...x) - Math.min(...x);
     if (Math.max(...s) <= tolHi && Math.min(...s) >= tolLo) break;
+    // Two shape-preserving transforms per phrase: left/right mirror (0↔3, 1↔2),
+    // and inner/outer swap within each hand (0↔1, 2↔3), which mirroring can't fix.
+    const transforms = ctx.keepAdjacency ? [(l: number) => 3 - l] : [(l: number) => 3 - l, (l: number) => l ^ 1];
     const segs = [...new Set(notes.map((n) => n.segment))];
     let best = -1;
+    let bestT = 0;
     let bestVal = imbalance(s);
     for (const sg of segs) {
-      const c = [0, 0, 0, 0];
-      for (const n of notes) c[n.segment === sg ? 3 - n.lane : n.lane]!++;
-      const v = imbalance(c.map((x) => x / notes.length));
-      if (v < bestVal - 0.01) (bestVal = v), (best = sg);
+      for (let ti = 0; ti < transforms.length; ti++) {
+        const c = [0, 0, 0, 0];
+        for (const n of notes) c[n.segment === sg ? transforms[ti]!(n.lane) : n.lane]!++;
+        const v = imbalance(c.map((x) => x / notes.length));
+        if (v < bestVal - 0.01) (bestVal = v), (best = sg), (bestT = ti);
+      }
     }
     if (best < 0) break;
-    for (const n of notes) if (n.segment === best) n.lane = (3 - n.lane) as Lane;
+    for (const n of notes) if (n.segment === best) n.lane = transforms[bestT]!(n.lane) as Lane;
     r.mirroredPhrases++;
   }
   notes = enforcePlayability(notes, p, r);

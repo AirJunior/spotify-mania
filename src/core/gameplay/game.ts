@@ -26,6 +26,8 @@ export interface GameOptions {
   clock?: SongClock;
   /** Count down before resuming (false when an external player drives time). Default true. */
   resumeCountdown?: boolean;
+  /** Length of that countdown (default: countdownMs; 0 = resume at once). */
+  resumeCountdownMs?: number;
   onJudgement?: JudgementListener;
   onPhaseChange?: (phase: GamePhase) => void;
 }
@@ -45,6 +47,8 @@ export class Game {
   /** True while counting down after a resume (song clock frozen). */
   private resumeCountdown = false;
   private countdownEnd = 0;
+  /** Song time the resume countdown leads back to. */
+  private resumeTarget = 0;
 
   constructor(chart: Chart, opts: GameOptions = {}) {
     this.chart = chart;
@@ -94,6 +98,13 @@ export class Game {
 
   pause(perf: number): void {
     if (this.phase !== "countdown" && this.phase !== "playing") return;
+    if (this.resumeCountdown) {
+      // Paused again mid-countdown: go back to where the run actually was, not the rewound time.
+      this.resumeCountdown = false;
+      this.clock.set(this.resumeTarget, perf, false);
+      this.setPhase("paused");
+      return;
+    }
     this.clock.pause(perf);
     this.resumeCountdown = false;
     this.setPhase("paused");
@@ -103,13 +114,18 @@ export class Game {
     if (this.phase !== "paused") return;
     if (this.clock.time(perf) < 0) {
       this.clock.resume(perf); // still in the lead-in: just continue it
-    } else if (this.opts.resumeCountdown === false) {
+    } else if (this.opts.resumeCountdown === false || this.opts.resumeCountdownMs === 0) {
       this.clock.resume(perf);
       this.enterPlaying(perf);
       return;
     } else {
+      // Rewind by the countdown and let the clock run: the notes scroll back in to the hit line, and judging
+      // resumes exactly where you paused (notes before it were already played and stay resolved).
+      const ms = this.opts.resumeCountdownMs ?? this.countdownMs;
+      this.resumeTarget = this.clock.time(perf);
+      this.clock.set(this.resumeTarget - ms * this.clock.rate, perf, true);
       this.resumeCountdown = true;
-      this.countdownEnd = perf + this.countdownMs;
+      this.countdownEnd = perf + ms;
     }
     this.setPhase("countdown");
   }
@@ -125,7 +141,6 @@ export class Game {
       if (this.resumeCountdown) {
         if (perf < this.countdownEnd) return;
         this.resumeCountdown = false;
-        this.clock.resume(perf);
       } else if (this.clock.time(perf) < 0) {
         return;
       }

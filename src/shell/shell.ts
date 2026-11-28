@@ -2,7 +2,12 @@
 // player bar) around the game (song select, gameplay, results, charts,
 // settings, diagnostics). Spotify's native chrome is hidden by the theme.
 
-import type { ChartLibrary } from "../charts/chart-library.ts";
+import type { ChartLibrary, ChartRecord } from "../charts/chart-library.ts";
+import { bindContextMenu, closeContextMenu, copy, openContextMenu } from "../ui/context-menu.ts";
+import { checkForUpdate, skipVersion } from "../integration/update-check.ts";
+import { CHANGELOG_URL, REPO_URL } from "../app/version.ts";
+import { getSettings } from "../settings/settings.ts";
+import { collectionMenu } from "./menus.ts";
 import type { CatTrack } from "../integration/spicetify/catalog.ts";
 import { controls } from "../integration/spicetify/controls.ts";
 import type { LibrarySource } from "../integration/spicetify/library.ts";
@@ -39,12 +44,13 @@ const NAV: { v: Route["v"]; label: string; key: string }[] = [
   { v: "library", label: "Library", key: "" },
   { v: "play", label: "Play", key: "" },
   { v: "charts", label: "Charts", key: "" },
+  { v: "achievements", label: "Progress", key: "" },
   { v: "lyrics", label: "Lyrics", key: "" },
   { v: "queue", label: "Queue", key: "" },
 ];
-const APP_VIEWS: Partial<Record<Route["v"], AppScreen>> = { play: "select", charts: "charts", settings: "settings", studio: "studio", diagnostics: "diagnostics" };
+const APP_VIEWS: Partial<Record<Route["v"], AppScreen>> = { play: "select", charts: "charts", achievements: "achievements", settings: "settings", studio: "studio", diagnostics: "diagnostics" };
 /** Game-app screens → the shell route that owns them (keeps the nav highlight honest). */
-const SCREEN_ROUTE: Record<string, Route["v"]> = { select: "play", game: "play", results: "play", charts: "charts", settings: "settings", calibration: "settings", studio: "studio", diagnostics: "diagnostics" };
+const SCREEN_ROUTE: Record<string, Route["v"]> = { select: "play", game: "play", results: "play", charts: "charts", achievements: "achievements", settings: "settings", calibration: "settings", studio: "studio", diagnostics: "diagnostics" };
 
 export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
   const router = new Router();
@@ -69,6 +75,28 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
     if (themed) window.dispatchEvent(new CustomEvent("smania:set-mode", { detail: "regular" }));
     else d.history?.push?.("/");
   });
+  // Update notice (sidebar; the sidebar is hidden during gameplay, so it never interrupts a run).
+  const updateBtn = el("button", { type: "button", className: "sm-update", hidden: true, title: "A newer version of Spotify Mania is available" });
+  let updateVersion = "";
+  updateBtn.addEventListener("click", () => {
+    const r = updateBtn.getBoundingClientRect();
+    openContextMenu(r.right + 6, r.top, [
+      { label: `What's new in ${updateVersion}`, icon: "✦", action: () => window.open(CHANGELOG_URL, "_blank", "noopener") },
+      { label: "Copy update command", icon: "⧉", hint: "npm run update", action: async () => ctx.toast((await copy("npm run update")) ? "Copied: run it in your spotify-mania folder" : "Run: npm run update (in your spotify-mania folder)") },
+      { label: "How to update", icon: "?", action: () => window.open(`${REPO_URL}#updating`, "_blank", "noopener") },
+      "-",
+      { label: "Remind me later", icon: "◷", action: () => (updateBtn.hidden = true) },
+      { label: `Skip ${updateVersion}`, icon: "✕", action: () => ((updateBtn.hidden = true), skipVersion(updateVersion)) },
+    ]);
+  });
+  if (getSettings().updateCheck) {
+    void checkForUpdate().then((v) => {
+      if (!v) return;
+      updateVersion = v;
+      updateBtn.replaceChildren(el("span", { className: "sm-update-dot", "aria-hidden": "true" }), el("span", null, "Update available"), el("b", null, `v${v}`));
+      updateBtn.hidden = false;
+    });
+  }
   const spotifySettings = el("button", { type: "button", className: "sm-nav-item is-quiet" }, "Spotify settings");
   spotifySettings.addEventListener("click", () => d.history?.push?.("/preferences"));
 
@@ -79,6 +107,7 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
   /** The main nav item the indicator sits on (playlist shortcuts mark themselves). */
   let indicatorFor: HTMLElement | null = null;
   const listButtons = new Map<string, HTMLButtonElement>();
+  const railItems = new Map<string, LibraryItem>();
   const railItem = (key: string, name: string, sub: string, img: string | null, cls: string, onClick: () => void) => {
     const b = el(
       "button",
@@ -88,6 +117,7 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
     );
     b.addEventListener("click", onClick);
     listButtons.set(key, b);
+    b.dataset["key"] = key;
     return b;
   };
   /** Double-click a playlist shortcut: play a random song from it. */
@@ -98,6 +128,8 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
   };
   const fillRailLists = (items: LibraryItem[]) => {
     listButtons.clear();
+    railItems.clear();
+    for (const it of items) railItems.set(it.uri, it);
     const liked = items.find((i) => i.type === "collection");
     const lists = queryLibrary(items.filter((i) => i.type === "playlist"), { filter: "all", sort: "recents", query: "" }).slice(0, 12);
     railLists.replaceChildren(
@@ -107,6 +139,17 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
     );
     highlight(router.route);
   };
+  // Right-click a sidebar shortcut: open, play a random song from it, listen in Spotify, copy.
+  bindContextMenu(
+    railLists,
+    (b) => {
+      const key = b.dataset["key"] ?? "";
+      if (key === "local") return [{ label: "Open Local charts", icon: "◎", action: () => ctx.openLocalCharts() }];
+      const it = key === "liked" ? [...railItems.values()].find((i) => i.type === "collection") : railItems.get(key);
+      return it ? collectionMenu(ctx, { uri: it.uri, name: it.name, kind: it.type }, { playRandom: () => void playRandomFrom(ctx, d.library, it) }) : null;
+    },
+    ".sm-rail-list",
+  );
   fillRailLists([]);
   libraryItems(d.library).then(fillRailLists, () => {});
 
@@ -123,11 +166,12 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
       railIndicator,
       logo("sm-rail-mark"),
       el("div", { className: "sm-rail-label" }, "Listen"),
-      ...NAV.filter((n) => n.v !== "play" && n.v !== "charts").map((n) => navItem(n.v, n.label)),
+      ...NAV.filter((n) => n.v !== "play" && n.v !== "charts" && n.v !== "achievements").map((n) => navItem(n.v, n.label)),
       el("div", { className: "sm-rail-label" }, "Game"),
-      ...NAV.filter((n) => n.v === "play" || n.v === "charts").map((n) => navItem(n.v, n.label)),
+      ...NAV.filter((n) => n.v === "play" || n.v === "charts" || n.v === "achievements").map((n) => navItem(n.v, n.label)),
       railListsLabel,
       railLists,
+      updateBtn,
       navItem("settings", "Settings"),
       navItem("studio", "Studio"),
       navItem("diagnostics", "Diagnostics"),
@@ -151,10 +195,17 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
 
   // Chart counts per track (for list badges), refreshed on navigation.
   const chartCounts = new Map<string, number>();
+  const chartsByTrack = new Map<string, ChartRecord[]>();
   const refreshCounts = () =>
     d.chartLib.all().then((recs) => {
       chartCounts.clear();
-      for (const r of recs) if (r.chart.meta.trackId) chartCounts.set(r.chart.meta.trackId, (chartCounts.get(r.chart.meta.trackId) ?? 0) + 1);
+      chartsByTrack.clear();
+      for (const r of recs) {
+        const id = r.chart.meta.trackId;
+        if (!id) continue;
+        chartCounts.set(id, (chartCounts.get(id) ?? 0) + 1);
+        chartsByTrack.set(id, [...(chartsByTrack.get(id) ?? []), r]);
+      }
     });
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -197,6 +248,8 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
         .catch((e: unknown) => ctx.toast(`Couldn't add to queue: ${e instanceof Error ? e.message : String(e)}`, true));
     },
     chartCount: (uri) => chartCounts.get(uri) ?? 0,
+    chartsFor: (uri) => chartsByTrack.get(uri) ?? [],
+    nowPlayingUri: () => d.playback.snapshot().track?.uri ?? null,
     preview: d.preview,
     toast: (msg, error = false) => {
       toastEl.textContent = msg;
@@ -249,6 +302,7 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
   railResize.observe(shell.querySelector(".sm-rail")!);
   railResize.observe(railLists);
   const render = (r: Route) => {
+    closeContextMenu(false);
     d.preview?.stop();
     highlight(r);
     const appView = APP_VIEWS[r.v];

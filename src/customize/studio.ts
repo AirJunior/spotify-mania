@@ -13,7 +13,25 @@ import { isTypingTarget } from "../input/keyboard.ts";
 import type { AppContext } from "../ui/app/context.ts";
 import { el } from "../ui/dom.ts";
 import { logo } from "../ui/logo.ts";
-import { mountPreview } from "../ui/settings-preview.ts";
+import { demoChart, mountPreview } from "../ui/settings-preview.ts";
+import { chartSignal, EnvironmentRenderer } from "../render/environment.ts";
+import { envConfig } from "../ui/environment-setup.ts";
+import { lockedBy, readProgress, type RewardKind } from "../progress/achievements.ts";
+import { bindContextMenu, type MenuEntry } from "../ui/context-menu.ts";
+
+/** Lock state of an earnable cosmetic: the achievement that unlocks it, or null when available. */
+const lockOf = (kind: RewardKind, id: string) => lockedBy(readProgress(), kind, id);
+/** Marks a cosmetic card as locked (or not) with the requirement, keeping its normal tooltip otherwise. */
+function markLock(b: HTMLElement, kind: RewardKind, id: string, title: string): boolean {
+  const lock = lockOf(kind, id);
+  b.classList.toggle("is-locked", !!lock);
+  b.title = lock ? `Locked · achievement “${lock.title}”: ${lock.desc}` : title;
+  let tag = b.querySelector<HTMLElement>(".sms-lock");
+  if (lock && !tag) b.append((tag = el("span", { className: "sms-lock" })));
+  if (tag) tag.textContent = lock ? `🔒 ${lock.title}` : "";
+  if (tag) tag.hidden = !lock;
+  return !!lock;
+}
 import { mountBackground } from "./backgrounds.ts";
 import { MAX_IMAGE_BYTES, imageUrl, storeImage } from "./backgrounds.ts";
 import { contrast, hslString, parseColor, rgbString, rotateHue, toHex } from "./color.ts";
@@ -28,7 +46,7 @@ import {
   activePreset, presetModified, setActivePreset, updatePreset,
 } from "./presets.ts";
 
-type AreaId = "presets" | "colours" | "type" | "interface" | "backgrounds" | "gameplay" | "hud" | "lyrics";
+type AreaId = "presets" | "colours" | "type" | "interface" | "backgrounds" | "gameplay" | "hud" | "environment" | "lyrics";
 
 let pendingArea: AreaId | null = null;
 /** Opens the studio on a given area next time it mounts (e.g. from the lyrics page). */
@@ -43,6 +61,7 @@ const AREAS: { id: AreaId; label: string; scoped?: boolean; hint: string }[] = [
   { id: "backgrounds", label: "Backgrounds", scoped: true, hint: "Colour, gradient, image, album art or animated." },
   { id: "gameplay", label: "Playfield", hint: "Note skin, lanes, playfield size and position." },
   { id: "hud", label: "Effects & HUD", hint: "Hit effects, judgement and combo text, score panel." },
+  { id: "environment", label: "Environment", hint: "Music-reactive light and motion behind the playfield." },
   { id: "lyrics", label: "Lyrics", hint: "Mode, type, backdrop, colours, scrolling, sources." },
 ];
 type PreviewMode = "client" | "select" | "gameplay" | "results" | "boot";
@@ -479,7 +498,10 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
         const cards = SKINS.map((sk) => {
           const cv = el("canvas", { "aria-hidden": "true" });
           const b = el("button", { type: "button", className: "sms-skin", role: "radio", title: sk.description }, cv, el("b", null, sk.name));
-          b.addEventListener("click", () => editSettings("s.noteSkin", { noteSkin: sk.id }));
+          b.addEventListener("click", () => {
+            if (lockOf("skin", sk.id)) return; // the card shows what unlocks it
+            editSettings("s.noteSkin", { noteSkin: sk.id });
+          });
           grid.append(b);
           return { b, cv, sk };
         });
@@ -489,7 +511,10 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
         return {
           el: r,
           sync: () => {
-            for (const { b, sk } of cards) b.setAttribute("aria-checked", String(ctx.settings.noteSkin === sk.id));
+            for (const { b, sk } of cards) {
+              b.setAttribute("aria-checked", String(ctx.settings.noteSkin === sk.id));
+              markLock(b, "skin", sk.id, sk.description);
+            }
             const h = resolvedHex(getLook(), "gameplay");
             const cols = [h.lane1, h.lane2, h.lane3, h.lane4].map((x) => x.slice(0, 7));
             if (cols.join() !== drawn) {
@@ -518,6 +543,10 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     sTog("hud", "particles", "Particles", "Sparks on hits and while holding."),
     sSlider("hud", "glow", "Glow", "Glow around notes and the hit line.", 0.05, pct),
     sTog("hud", "beatPulse", "Beat pulse", "The hit line and client accents pulse to the music."),
+    sSeg("hud", "ghostSource", "Ghost", "Race a recorded run of the same chart: your best recorded run or your previous attempt (pick any recorded run in song select). Only runs played since ghosts were added can be raced.", [["off", "Off"], ["pb", "Best"], ["last", "Previous"]]),
+    sSeg("hud", "ghostMarks", "Ghost marks", "Marks: thin bars where the ghost pressed, in its judgement colour (a cross where it missed). Receptor: a ring when it hits. None: only the score comparison.", [["marks", "Marks"], ["receptor", "Receptor"], ["none", "None"]]),
+    sSlider("hud", "ghostOpacity", "Ghost opacity", "How visible the ghost marks are.", 0.05, pct),
+    sTog("hud", "ghostCompare", "Ghost comparison", "Score and combo against the ghost under your score, and a short note when you overtake it or fall behind."),
     sTog("hud", "showJudgement", "Judgement text", "PERFECT / GREAT / GOOD / MISS."),
     sTog("hud", "showOffset", "Timing in ms", "Early / late milliseconds under judgements."),
     sTog("hud", "showCombo", "Combo counter", "The combo number."),
@@ -527,11 +556,78 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     sSlider("hud", "judgementX", "Judgement side", "Centre, or beside the playfield (left or right). The gameplay preview may be too narrow to show side text fully.", 0.05, side),
     sSlider("hud", "comboX", "Combo side", "Centre, or beside the playfield (left or right).", 0.05, side),
     sTog("hud", "showScore", "Score", "Score in the side panel."),
+    sTog("hud", "showScoreboard", "Scoreboard", "Your live score ranked against your personal best (and the ghost you race), beside the playfield."),
     sTog("hud", "showAccuracy", "Accuracy", "Accuracy in the side panel."),
     sSeg("hud", "scoreSide", "Score panel side", "Which side of the playfield.", [["left", "Left"], ["right", "Right"]]),
     sSeg("hud", "scoreAlign", "Score panel height", "Vertical position of the score panel.", [["top", "Top"], ["middle", "Middle"], ["bottom", "Bottom"]]),
     sSlider("hud", "hudScale", "Side panel size", "Size of the score and song panels.", 0.05, mul),
     sSlider("hud", "nowPlayingScale", "Now playing size", "Size of the in-game song panel and lyrics.", 0.05, mul),
+  );
+
+  // Music-reactive environment (settings).
+  defs.push(
+    {
+      id: "s.envStyle",
+      area: "environment",
+      label: "Style",
+      desc: "Glow: soft light that swells with the bass. Spectrum: bars across both sides (real frequency bands for audio files; a loudness history for Spotify songs). Horizon: a floor grid moving with the music. Aurora: slow bands of light following loudness. The thumbnails play the demo beat with your current settings.",
+      modified: () => ctx.settings.envStyle !== DEFAULT_SETTINGS.envStyle,
+      reset: () => editSettings("reset.envStyle", { envStyle: DEFAULT_SETTINGS.envStyle }),
+      build() {
+        const grid = el("div", { className: "sms-skins sms-envs", role: "radiogroup", "aria-label": "Environment style" });
+        const styles: [Settings["envStyle"], string][] = [["off", "Off"], ["glow", "Glow"], ["spectrum", "Spectrum"], ["horizon", "Horizon"], ["aurora", "Aurora"]];
+        const chart = demoChart();
+        const W = 112;
+        const H = 68;
+        const cards = styles.map(([id, name]) => {
+          const stage = el("div", { className: "sms-env-thumb", "aria-hidden": "true" }, el("i", { className: "sms-env-lanes" }));
+          const b = el("button", { type: "button", className: "sms-skin", role: "radio" }, stage, el("b", null, name));
+          b.addEventListener("click", () => {
+            if (lockOf("env", id)) return;
+            editSettings("s.envStyle", { envStyle: id });
+          });
+          grid.append(b);
+          let env: EnvironmentRenderer | null = null;
+          if (id !== "off") {
+            env = new EnvironmentRenderer(stage, { ...envConfig(ctx.settings), style: id });
+            env.setSignal(chartSignal(chart));
+            env.layout(W, H, { x: W * 0.38, w: W * 0.24, top: 4, bottom: H - 8 });
+          }
+          return { b, id, env };
+        });
+        const { r, mark } = row(this, grid);
+        r.classList.add("is-wide");
+        // One shared loop for all thumbnails; it stops by itself once the row leaves the page.
+        const len = chart.meta.durationMs;
+        let raf = 0;
+        const tick = (now: number) => {
+          if (!r.isConnected) return void (raf = 0);
+          for (const c of cards) c.env?.draw(now % len, now, true);
+          raf = requestAnimationFrame(tick);
+        };
+        return {
+          el: r,
+          sync: () => {
+            const cfg = envConfig(ctx.settings);
+            for (const c of cards) {
+              c.b.setAttribute("aria-checked", String(ctx.settings.envStyle === c.id));
+              markLock(c.b, "env", c.id, "");
+              c.env?.setConfig({ ...cfg, style: c.id, intensity: Math.max(0.6, cfg.intensity) });
+            }
+            if (!raf) raf = requestAnimationFrame(tick);
+            mark();
+          },
+        };
+      },
+    },
+    sSlider("environment", "envIntensity", "Intensity", "Overall strength of the environment (0 turns it off).", 0.05, pct),
+    sSlider("environment", "envBackground", "Background reaction", "How much brightness follows the loudness of the music.", 0.05, pct),
+    sSlider("environment", "envBass", "Bass reaction", "Pulse on low end. Measured from the sound for audio files; for Spotify songs, beat strength × loudness from Spotify's analysis.", 0.05, pct),
+    sSlider("environment", "envRhythm", "Rhythm reaction", "Pulse on beats, bars and accents.", 0.05, pct),
+    sSlider("environment", "envParticles", "Particles", "A few motes rising on strong accents (needs Particles on in Effects & HUD).", 0.05, pct),
+    sSlider("environment", "envOverLanes", "Show over lanes", "How much of the environment shows behind the lanes. Notes always stay on top.", 0.05, pct),
+    sSeg("environment", "envQuality", "Performance", "Low: 24 fps at low resolution. Balanced: 30 fps. High: 60 fps at full resolution. It lowers its own resolution if drawing gets slow.", [["low", "Low"], ["balanced", "Balanced"], ["high", "High"]]),
+    sSeg("environment", "envMotion", "Motion", "Reduced: no movement or flashes, only gentle changes in brightness. Also applies when your system asks for reduced motion or Effects level is Reduced.", [["full", "Full"], ["reduced", "Reduced"]]),
   );
 
   // Lyrics (settings).
@@ -565,7 +661,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     sSeg("lyrics", "lyricsScroll", "Scrolling", "How the view follows the song.", [["smooth", "Smooth"], ["instant", "Instant"]]),
     sSlider("lyrics", "lyricsResume", "Resume following after", "After you scroll by hand (0 = only with “Back to current line”).", 1, (v) => (v ? `${v}s` : "Never")),
     sTog("lyrics", "lyricsFullscreen", "Cinema goes fullscreen", "Cinema mode also makes the window fullscreen."),
-    sSeg("lyrics", "lyricsProviders", "Sources", "Where lyrics come from, in order. Spotify matches the exact track; LRCLIB is matched by title, artist and duration.", [[["spotify", "lrclib"], "Spotify, then LRCLIB"], [["lrclib", "spotify"], "LRCLIB, then Spotify"], [["spotify"], "Spotify only"], [["lrclib"], "LRCLIB only"]]),
+    sSeg("lyrics", "lyricsProviders", "Sources", "Where lyrics come from, in order. AMLL TTML DB (open, community-made) has word-by-word timing for many songs and matches the exact track, as Spotify does; LRCLIB is matched by title, artist and duration.", [[["amll", "spotify", "lrclib"], "Word-timed first (AMLL), Spotify, LRCLIB"], [["spotify", "lrclib"], "Spotify, then LRCLIB"], [["lrclib", "spotify"], "LRCLIB, then Spotify"], [["spotify"], "Spotify only"]]),
   );
 
   // ---------- Layout ----------
@@ -665,6 +761,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
           query = search.value = "";
           renderNav();
           renderEditor();
+          if (a.id === "environment" && mode !== "gameplay") setMode("gameplay"); // its controls only show in the gameplay preview
         });
         return b;
       }),
@@ -877,6 +974,14 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     const dup = el("button", { type: "button", className: "sms-mini" }, "Duplicate");
     dup.addEventListener("click", () => (duplicatePreset(p), renderEditor()));
     const exp = el("button", { type: "button", className: "sms-mini" }, "Export");
+    const lock = lockOf("preset", p.id);
+    if (lock) {
+      apply.disabled = true;
+      apply.textContent = "Locked";
+      apply.title = `Unlock with the achievement “${lock.title}”: ${lock.desc}`;
+      dup.disabled = true;
+      exp.disabled = true;
+    }
     exp.addEventListener("click", () => download(`${p.name.replace(/[^\w-]+/g, "-").toLowerCase() || "preset"}.smania-preset.json`, exportPreset(p)));
     const extra: HTMLElement[] = [];
     const inUse = activePreset()?.id === p.id;
@@ -919,14 +1024,30 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
       });
       extra.push(ren, del);
     }
-    return el(
+    const card = el(
       "div",
-      { className: `sms-pcard${inUse ? " is-active" : ""}`, "data-kind": p.kind },
+      { className: `sms-pcard${inUse ? " is-active" : ""}`, "data-kind": p.kind, title: "Click to preview · right-click for more" },
       el("div", { className: "sms-pcard-top" }, swatchStrip(p), star),
       el("b", null, p.name, inUse ? el("span", { className: "sms-inuse" }, presetModified(p, getLook(), ctx.settings) ? "In use · changed" : "In use") : ""),
-      el("span", { className: "sms-desc" }, `${p.kind === "theme" ? "Theme" : p.kind === "gameplay" ? "Gameplay setup" : "Theme + gameplay"}${p.builtIn ? " · built-in" : ""}`),
+      el("span", { className: "sms-desc" }, `${p.kind === "theme" ? "Theme" : p.kind === "gameplay" ? "Gameplay setup" : "Theme + gameplay"}${p.builtIn ? " · built-in" : ""}${lock ? ` · 🔒 achievement “${lock.title}”` : ""}`),
       el("div", { className: "sms-pcard-actions" }, apply, tryBtn, dup, exp, ...extra),
     );
+    // Clicking the card itself previews it (Try); its buttons keep their own actions.
+    card.addEventListener("click", (e) => {
+      if (!(e.target as Element).closest("button, input")) tryBtn.click();
+    });
+    // Right-click: the card's own buttons as a menu (same handlers, locks and two-step confirmations).
+    bindContextMenu(card, () => {
+      const twoStep = /^(Delete|Overwrite with current)$/;
+      const items: MenuEntry[] = [...card.querySelectorAll<HTMLButtonElement>(".sms-pcard-actions button")].map((b) => {
+        const label = b.textContent ?? "";
+        const confirm = twoStep.test(label);
+        return { label, icon: label === "Apply" ? "✓" : label === "Try" ? "◐" : "", disabled: b.disabled ? b.title || true : false, danger: confirm, ...(confirm ? { confirm: `Click again: ${label.toLowerCase()}` } : {}), action: () => (b.click(), confirm && b.click()) };
+      });
+      items.push("-", { label: p.favourite ? "Remove from favourites" : "Add to favourites", icon: p.favourite ? "★" : "☆", action: () => star.click() });
+      return items;
+    });
+    return card;
   }
 
   function showBanner(): void {

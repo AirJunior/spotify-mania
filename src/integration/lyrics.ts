@@ -6,6 +6,9 @@
 //   (Spicetify.CosmosAsync → spclient color-lyrics, the same request the
 //   Spotify app makes for the logged-in user). Keyed by track id, so it can't
 //   be the wrong song. Line-synced or unsynced.
+// - AMLL TTML DB (https://github.com/amll-dev/amll-ttml-db, CC0-1.0): a
+//   community-made database of word-by-word timed lyrics, indexed by Spotify
+//   track id (exact match). Fetched per track from GitHub's raw file host.
 // - LRCLIB (https://lrclib.net): free public database. Exact lookup by title,
 //   artist, album and duration; otherwise a search with strict matching
 //   (title, artist and duration must agree). Some entries are "enhanced LRC"
@@ -49,8 +52,9 @@ export interface LyricsQuery {
   uri?: string | null;
 }
 
-export type ProviderId = "spotify" | "lrclib";
+export type ProviderId = "amll" | "spotify" | "lrclib";
 export const PROVIDERS: { id: ProviderId; name: string }[] = [
+  { id: "amll", name: "AMLL TTML DB" },
   { id: "spotify", name: "Spotify" },
   { id: "lrclib", name: "LRCLIB" },
 ];
@@ -108,6 +112,74 @@ export function cleanTitle(title: string): string {
 export const norm = (s: string) =>
   s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9぀-ヿ一-鿿가-힯]+/g, " ").trim();
 
+// ---------- TTML (word-timed lyrics, as used by AMLL TTML DB) ----------
+
+/** "01:02.345", "1:02:03.4", "62.345s" or "62.345" → ms. NaN when unreadable. */
+export function ttmlTime(v: string | undefined): number {
+  if (!v) return NaN;
+  const s = v.trim();
+  if (/^[\d.]+s$/.test(s)) return Math.round(parseFloat(s) * 1000);
+  const parts = s.split(":").map(Number);
+  if (!parts.length || parts.some((x) => !Number.isFinite(x))) return NaN;
+  let sec = 0;
+  for (const p of parts) sec = sec * 60 + p;
+  return Math.round(sec * 1000);
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const decodeXml = (s: string) =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e: string) => {
+    const k = e.toLowerCase();
+    if (k[0] === "#") return String.fromCodePoint(k[1] === "x" ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10));
+    return ENTITIES[k] ?? "";
+  });
+const xmlAttr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+const SKIP_ROLES = new Set(["x-bg", "x-translation", "x-roman"]);
+
+/**
+ * Parses TTML lyrics: one line per <p>, one word (or syllable) per timed <span>.
+ * Background vocals, translations and romanisation are left out, so the words
+ * are the main vocal line in order. Text between spans (spaces) joins the
+ * previous word.
+ */
+export function parseTtml(xml: string): LyricLine[] {
+  const out: LyricLine[] = [];
+  for (const pm of xml.matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/g)) {
+    const t = ttmlTime(xmlAttr(pm[1]!, "begin"));
+    if (!Number.isFinite(t)) continue;
+    const words: LyricWord[] = [];
+    let text = "";
+    let skip = 0;
+    const stack: boolean[] = [];
+    for (const tok of pm[2]!.matchAll(/<(\/?)span\b([^>]*?)(\/?)>|([^<]+)|<[^>]*>/g)) {
+      if (tok[4] !== undefined) {
+        if (skip) continue;
+        const chunk = decodeXml(tok[4]);
+        text += chunk;
+        if (words.length) words[words.length - 1]!.text += chunk.replace(/\s+/g, " ");
+        continue;
+      }
+      if (tok[2] === undefined) continue; // other tags
+      if (tok[1] === "/") {
+        if (stack.pop()) skip--;
+        continue;
+      }
+      if (tok[3] === "/") continue;
+      const skipped = skip > 0 || SKIP_ROLES.has(xmlAttr(tok[2], "ttm:role") ?? "");
+      stack.push(skipped);
+      if (skipped) {
+        skip++;
+        continue;
+      }
+      const wt = ttmlTime(xmlAttr(tok[2], "begin"));
+      if (Number.isFinite(wt)) words.push({ t: wt, text: "" });
+    }
+    const timed = words.filter((w) => w.text.trim());
+    out.push({ t, text: text.replace(/\s+/g, " ").trim(), ...(timed.length ? { words: timed } : {}) });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
 function syncOf(lines: LyricLine[] | null): SyncLevel {
   if (!lines?.length) return "none";
   const sung = lines.filter((l) => l.text.trim() && l.text.trim() !== "♪");
@@ -136,6 +208,22 @@ async function spotifyProvider(q: LyricsQuery, cosmos: Cosmos | null): Promise<L
     return { synced, plain: synced.map((l) => l.text), instrumental: false, sync: "line", provider: "Spotify" };
   }
   return { synced: null, plain: ly.lines.map((l) => (l.words ?? "").trim()), instrumental: false, sync: "none", provider: "Spotify" };
+}
+
+const AMLL = "https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/spotify-lyrics";
+
+/** Word-timed lyrics from AMLL TTML DB for this exact Spotify track. Null when the database has none. */
+async function amllProvider(q: LyricsQuery, fetchFn: Fetch): Promise<Lyrics | null> {
+  const id = /^spotify:track:([A-Za-z0-9]{22})$/.exec(q.uri ?? "")?.[1];
+  if (!id) return null;
+  const res = await fetchFn(`${AMLL}/${id}.ttml`);
+  if (!res.ok) {
+    if (res.status >= 500) throw new Error(`AMLL ${res.status}`);
+    return null; // 404: not in the database
+  }
+  const synced = parseTtml(await res.text());
+  if (!synced.length) return null;
+  return { synced, plain: synced.map((l) => l.text), instrumental: false, sync: syncOf(synced), provider: "AMLL TTML DB" };
 }
 
 type LrcRecord = { trackName?: string; artistName?: string; syncedLyrics?: string | null; plainLyrics?: string | null; instrumental?: boolean; duration?: number };
@@ -197,6 +285,7 @@ export interface FetchLyricsOptions {
   fresh?: boolean;
 }
 
+export const DEFAULT_ORDER: ProviderId[] = ["amll", "spotify", "lrclib"];
 export type LyricsResult = Lyrics | null;
 const memo = new Map<string, Promise<LyricsResult>>();
 const STORE_KEY = "spotify-mania:lyrics-cache";
@@ -242,7 +331,7 @@ const defaultCosmos = (): Cosmos | null => (globalThis as { Spicetify?: { Cosmos
  * Resolves null when nothing matched; never throws.
  */
 export function fetchLyrics(q: LyricsQuery, fetchFn: Fetch = fetch, opts: FetchLyricsOptions = {}): Promise<LyricsResult> {
-  const order = opts.order ?? ["spotify", "lrclib"];
+  const order = opts.order ?? DEFAULT_ORDER;
   const key = `${q.uri ?? ""}|${q.title}|${q.artist.split(",")[0]!.trim()}|${q.album ?? ""}|${Math.round((q.durationMs ?? 0) / 1000)}|${order.join(">")}`;
   if (!opts.fresh) {
     const hit = memo.get(key);
@@ -261,7 +350,7 @@ export function fetchLyrics(q: LyricsQuery, fetchFn: Fetch = fetch, opts: FetchL
     for (const id of order) {
       let got: Lyrics | null = null;
       try {
-        got = id === "spotify" ? await spotifyProvider(q, cosmos) : await withRetry(() => lrclibProvider(q, fetchFn));
+        got = id === "spotify" ? await spotifyProvider(q, cosmos) : id === "amll" ? await withRetry(() => amllProvider(q, fetchFn)) : await withRetry(() => lrclibProvider(q, fetchFn));
       } catch {
         failures++;
         continue;

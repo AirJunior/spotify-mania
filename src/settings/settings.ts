@@ -2,6 +2,7 @@
 // persistence. Every value read from storage goes through sanitizeSettings, so
 // corrupt or outdated data can never reach the game.
 
+import { sanitizeMods, type ModId } from "../core/gameplay/mods.ts";
 import { DEFAULT_WINDOWS, validateWindows, type JudgementWindows } from "../core/judgement/judgement.ts";
 import { DEFAULT_SKIN, SKIN_IDS } from "../render/skins/index.ts";
 
@@ -21,7 +22,17 @@ export interface Settings {
   /** ms; positive = display lags. Draws notes ahead without changing judging. */
   visualOffsetMs: number;
   countdownMs: number;
+  /** Countdown after un-pausing, to get your bearings (0 = resume at once). */
+  resumeCountdownMs: number;
   practiceRate: number;
+  /** Style used when generating charts (balanced, rhythm, melodic, technical, flow). */
+  chartStyle: "balanced" | "rhythm" | "melodic" | "technical" | "flow";
+  /** Game modifiers for the next runs (see core/gameplay/mods). */
+  mods: ModId[];
+  /** Playlist marathon: difficulty, number of songs (0 = all) and order. */
+  marathonDifficulty: "Beginner" | "Easy" | "Normal" | "Hard" | "Expert";
+  marathonLength: number;
+  marathonShuffle: boolean;
   // Playfield
   laneWidth: number;
   /** Gap between lanes (px). */
@@ -46,10 +57,28 @@ export interface Settings {
   hitEffects: boolean;
   particles: boolean;
   glow: number;
+  /** Ghost rival: which recorded run to race, how it's drawn, and the score comparison in the HUD. */
+  ghostSource: "off" | "pb" | "last";
+  ghostMarks: "marks" | "receptor" | "none";
+  ghostOpacity: number;
+  ghostCompare: boolean;
+  /** Music-reactive environment behind the playfield (render/environment.ts). */
+  envStyle: "off" | "glow" | "spectrum" | "horizon" | "aurora";
+  envIntensity: number;
+  envBackground: number;
+  envBass: number;
+  envRhythm: number;
+  envParticles: number;
+  envOverLanes: number;
+  envQuality: "low" | "balanced" | "high";
+  /** Reduced: no movement, only gentle brightness changes (also when the system asks for reduced motion). */
+  envMotion: "full" | "reduced";
   showJudgement: boolean;
   showOffset: boolean;
   showCombo: boolean;
   showScore: boolean;
+  /** Live scoreboard beside the playfield: your score against your personal best (and the ghost). */
+  showScoreboard: boolean;
   showAccuracy: boolean;
   judgementScale: number;
   /** Judgement / combo text height in the playfield (0 = top, 1 = bottom). */
@@ -100,8 +129,10 @@ export interface Settings {
   lyricsInactive: number;
   lyricsArtwork: boolean;
   lyricsFullscreen: boolean;
+  /** Check GitHub once a day for a newer version (notice in the sidebar). */
+  updateCheck: boolean;
   /** Enabled lyrics providers in priority order. */
-  lyricsProviders: ("spotify" | "lrclib")[];
+  lyricsProviders: ("amll" | "spotify" | "lrclib")[];
 }
 
 export const SETTINGS_VERSION = 2;
@@ -114,7 +145,13 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   audioOffsetMs: 0,
   visualOffsetMs: 0,
   countdownMs: 3000,
+  resumeCountdownMs: 2000,
   practiceRate: 0.75,
+  chartStyle: "balanced",
+  mods: [] as ModId[],
+  marathonDifficulty: "Normal",
+  marathonLength: 10,
+  marathonShuffle: false,
   laneWidth: 92,
   laneGap: 0,
   hitLine: 0.14,
@@ -131,10 +168,24 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   hitEffects: true,
   particles: true,
   glow: 0.6,
+  envStyle: "glow",
+  ghostSource: "pb",
+  ghostMarks: "marks",
+  ghostOpacity: 0.45,
+  ghostCompare: true,
+  envIntensity: 0.6,
+  envBackground: 0.7,
+  envBass: 0.7,
+  envRhythm: 0.6,
+  envParticles: 0.3,
+  envOverLanes: 0.15,
+  envQuality: "balanced",
+  envMotion: "full",
   showJudgement: true,
   showOffset: true,
   showCombo: true,
   showScore: true,
+  showScoreboard: true,
   showAccuracy: true,
   judgementScale: 1,
   judgementY: 0.47,
@@ -169,8 +220,9 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   lyricsColor: "#ffb43d",
   lyricsInactive: 0.35,
   lyricsArtwork: true,
+  updateCheck: true,
   lyricsFullscreen: true,
-  lyricsProviders: ["spotify", "lrclib"] as ("spotify" | "lrclib")[],
+  lyricsProviders: ["amll", "spotify", "lrclib"] as ("amll" | "spotify" | "lrclib")[],
 });
 
 /** Numeric ranges (also used by the settings UI). */
@@ -182,9 +234,17 @@ export const LIMITS = {
   audioOffsetMs: [-300, 300],
   visualOffsetMs: [-200, 200],
   countdownMs: [0, 5000],
+  resumeCountdownMs: [0, 3000],
   laneOpacity: [0.2, 1],
   noteScale: [0.6, 1.8],
   glow: [0, 1],
+  envIntensity: [0, 1],
+  ghostOpacity: [0.1, 1],
+  envBackground: [0, 1],
+  envBass: [0, 1],
+  envRhythm: [0, 1],
+  envParticles: [0, 1],
+  envOverLanes: [0, 0.6],
   laneGap: [0, 24],
   hitLine: [0.06, 0.4],
   playfieldX: [-1, 1],
@@ -208,13 +268,15 @@ export const LIMITS = {
 
 /** Settings grouped for per-category reset. */
 export const CATEGORIES: Record<string, (keyof Settings)[]> = {
-  gameplay: ["scrollSpeed", "windows", "countdownMs", "practiceRate"],
+  gameplay: ["scrollSpeed", "windows", "countdownMs", "resumeCountdownMs", "practiceRate", "chartStyle", "mods", "marathonDifficulty", "marathonLength", "marathonShuffle"],
   timing: ["audioOffsetMs", "visualOffsetMs"],
   playfield: ["laneGap", "hitLine", "playfieldX", "hudScale", "nowPlayingScale", "laneWidth", "heightRatio", "laneOpacity", "noteScale", "noteSkin", "holdStyle", "laneBackgrounds"],
-  effects: ["effects", "hitEffects", "particles", "glow", "showJudgement", "showOffset", "showCombo", "showScore", "showAccuracy", "judgementScale", "judgementY", "comboY", "judgementX", "comboX", "scoreSide", "scoreAlign", "beatPulse"],
+  effects: ["effects", "hitEffects", "particles", "glow", "showJudgement", "showOffset", "showCombo", "showScore", "showAccuracy", "judgementScale", "judgementY", "comboY", "judgementX", "comboX", "scoreSide", "scoreAlign", "showScoreboard", "beatPulse", "ghostSource", "ghostMarks", "ghostOpacity", "ghostCompare"],
+  environment: ["envStyle", "envIntensity", "envBackground", "envBass", "envRhythm", "envParticles", "envOverLanes", "envQuality", "envMotion"],
   appearance: ["bootScreen", "albumTint", "theme", "accent", "laneStyle", "backgroundIntensity", "uiScale"],
   controls: ["bindings"],
   music: ["hoverPreviews", "previewVolume", "showLyricsInGame"],
+  general: ["updateCheck"],
   lyrics: ["lyricsMode", "lyricsSize", "lyricsAlign", "lyricsFont", "lyricsBlur", "lyricsDim", "lyricsMotion", "lyricsScroll", "lyricsResume", "lyricsSpacing", "lyricsHighlight", "lyricsColor", "lyricsInactive", "lyricsArtwork", "lyricsFullscreen", "lyricsProviders"],
 };
 
@@ -251,6 +313,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     audioOffsetMs: Math.round(clamp(r.audioOffsetMs, LIMITS.audioOffsetMs, d.audioOffsetMs)),
     visualOffsetMs: Math.round(clamp(r.visualOffsetMs, LIMITS.visualOffsetMs, d.visualOffsetMs)),
     countdownMs: Math.round(clamp(r.countdownMs, LIMITS.countdownMs, d.countdownMs)),
+    resumeCountdownMs: Math.round(clamp(r.resumeCountdownMs, LIMITS.resumeCountdownMs, d.resumeCountdownMs)),
     practiceRate: (PRACTICE_RATES as readonly unknown[]).includes(r.practiceRate) ? (r.practiceRate as number) : d.practiceRate,
     laneWidth: clamp(r.laneWidth, LIMITS.laneWidth, d.laneWidth),
     laneGap: clamp(r.laneGap, LIMITS.laneGap, d.laneGap),
@@ -268,10 +331,24 @@ export function sanitizeSettings(raw: unknown): Settings {
     hitEffects: bool(r.hitEffects, d.hitEffects),
     particles: bool(r.particles, d.particles),
     glow: clamp(r.glow, LIMITS.glow, d.glow),
+    ghostSource: oneOf(r.ghostSource, ["off", "pb", "last"] as const, d.ghostSource),
+    ghostMarks: oneOf(r.ghostMarks, ["marks", "receptor", "none"] as const, d.ghostMarks),
+    ghostOpacity: clamp(r.ghostOpacity, LIMITS.ghostOpacity, d.ghostOpacity),
+    ghostCompare: bool(r.ghostCompare, d.ghostCompare),
+    envStyle: oneOf(r.envStyle, ["off", "glow", "spectrum", "horizon", "aurora"] as const, d.envStyle),
+    envIntensity: clamp(r.envIntensity, LIMITS.envIntensity, d.envIntensity),
+    envBackground: clamp(r.envBackground, LIMITS.envBackground, d.envBackground),
+    envBass: clamp(r.envBass, LIMITS.envBass, d.envBass),
+    envRhythm: clamp(r.envRhythm, LIMITS.envRhythm, d.envRhythm),
+    envParticles: clamp(r.envParticles, LIMITS.envParticles, d.envParticles),
+    envOverLanes: clamp(r.envOverLanes, LIMITS.envOverLanes, d.envOverLanes),
+    envQuality: oneOf(r.envQuality, ["low", "balanced", "high"] as const, d.envQuality),
+    envMotion: oneOf(r.envMotion, ["full", "reduced"] as const, d.envMotion),
     showJudgement: bool(r.showJudgement, d.showJudgement),
     showOffset: bool(r.showOffset, d.showOffset),
     showCombo: bool(r.showCombo, d.showCombo),
     showScore: bool(r.showScore, d.showScore),
+    showScoreboard: bool(r.showScoreboard, d.showScoreboard),
     showAccuracy: bool(r.showAccuracy, d.showAccuracy),
     judgementScale: clamp(r.judgementScale, LIMITS.judgementScale, d.judgementScale),
     judgementY: clamp(r.judgementY, LIMITS.judgementY, d.judgementY),
@@ -292,6 +369,11 @@ export function sanitizeSettings(raw: unknown): Settings {
     hoverPreviews: oneOf(r.hoverPreviews, ["off", "paused", "always"] as const, d.hoverPreviews),
     previewVolume: clamp(r.previewVolume, LIMITS.previewVolume, d.previewVolume),
     showLyricsInGame: bool(r.showLyricsInGame, d.showLyricsInGame),
+    mods: sanitizeMods(r.mods),
+    marathonDifficulty: oneOf(r.marathonDifficulty, ["Beginner", "Easy", "Normal", "Hard", "Expert"] as const, d.marathonDifficulty),
+    marathonLength: [0, 5, 10, 20].includes(r.marathonLength as number) ? (r.marathonLength as number) : d.marathonLength,
+    marathonShuffle: bool(r.marathonShuffle, d.marathonShuffle),
+    chartStyle: oneOf(r.chartStyle, ["balanced", "rhythm", "melodic", "technical", "flow"] as const, d.chartStyle),
     lyricsMode: oneOf(r.lyricsMode, ["classic", "karaoke", "cinema", "minimal", "beat"] as const, d.lyricsMode),
     lyricsSize: clamp(r.lyricsSize, LIMITS.lyricsSize, d.lyricsSize),
     lyricsAlign: oneOf(r.lyricsAlign, ["left", "center"] as const, d.lyricsAlign),
@@ -307,8 +389,16 @@ export function sanitizeSettings(raw: unknown): Settings {
     lyricsInactive: clamp(r.lyricsInactive, LIMITS.lyricsInactive, d.lyricsInactive),
     lyricsArtwork: bool(r.lyricsArtwork, d.lyricsArtwork),
     lyricsFullscreen: bool(r.lyricsFullscreen, d.lyricsFullscreen),
-    lyricsProviders: Array.isArray(r.lyricsProviders) ? [...new Set(r.lyricsProviders.filter((p): p is "spotify" | "lrclib" => p === "spotify" || p === "lrclib"))] : [...d.lyricsProviders],
+    lyricsProviders: providers(r.lyricsProviders, d.lyricsProviders),
+    updateCheck: bool(r.updateCheck, d.updateCheck),
   };
+}
+
+/** Valid provider list; the old default (before word-timed AMLL lyrics existed) upgrades to the new one. */
+function providers(v: unknown, d: readonly ("amll" | "spotify" | "lrclib")[]): ("amll" | "spotify" | "lrclib")[] {
+  if (!Array.isArray(v)) return [...d];
+  const list = [...new Set(v.filter((p): p is "amll" | "spotify" | "lrclib" => p === "amll" || p === "spotify" || p === "lrclib"))];
+  return list.join() === "spotify,lrclib" ? [...d] : list;
 }
 
 /** Restores one category (or everything) to defaults. */

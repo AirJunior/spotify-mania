@@ -24,6 +24,15 @@ export interface RunSummary {
   grade: Grade;
   fullCombo: boolean;
   at: number;
+  // Recorded since analytics (absent on older runs; never filled in afterwards):
+  /** Judgement counts. */
+  counts?: { perfect: number; great: number; good: number; miss: number };
+  /** Hit timing mean and spread (ms, chart time; + = late), and the audio offset in use then. */
+  mean?: number;
+  sd?: number;
+  off?: number;
+  /** Song time played (ms). */
+  ms?: number;
 }
 
 export interface BestRecord {

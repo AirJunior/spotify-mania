@@ -17,7 +17,9 @@ import type { PlaybackSource } from "../platform/playback.ts";
 import type { PreviewPlayer } from "../preview/preview-player.ts";
 import { getSettings, putSettings, sanitizeSettings, type KeyValueStore, type Settings } from "../settings/settings.ts";
 import { mountCharts } from "./app/charts-screen.ts";
-import type { AppContext, RunTrack, SelectState, Source } from "./app/context.ts";
+import { mountAchievements } from "./app/achievements-screen.ts";
+import { ensureProgress } from "./progress.ts";
+import type { AppContext, RunExtras, RunTrack, SelectState, Source } from "./app/context.ts";
 import { loadLocalPrefs } from "./app/context.ts";
 import { mountDiagnostics } from "./app/diagnostics-screen.ts";
 import { mountStudio } from "../customize/studio.ts";
@@ -70,7 +72,7 @@ export interface GameAppOptions {
 }
 
 /** Screens the shell can open directly. */
-export type AppScreen = "select" | "charts" | "settings" | "studio" | "diagnostics";
+export type AppScreen = "select" | "charts" | "achievements" | "settings" | "studio" | "diagnostics";
 
 export interface GameAppController {
   dispose(): void;
@@ -147,7 +149,7 @@ export function mountGameApp(root: HTMLElement, opts: GameAppOptions = {}): Game
       window.addEventListener("keydown", handler);
       return () => window.removeEventListener("keydown", handler);
     },
-    play(chart, practice, track: RunTrack | null = null, external: PlaybackSource | null = null) {
+    play(chart, practice, track: RunTrack | null = null, external: PlaybackSource | null = null, run?: RunExtras) {
       const source = external ?? (track ? (opts.playback ?? null) : null);
       lastRun = { chart, practice, track, external };
       show(
@@ -157,10 +159,14 @@ export function mountGameApp(root: HTMLElement, opts: GameAppOptions = {}): Game
             settings: ctx.settings,
             practice,
             ...(track && source ? { spotify: { source, track } } : {}),
-            onFinish: (r) => ctx.go.results(r),
-            onQuit: () => ctx.go.select(),
+            onFinish: run?.onFinish ?? ((r) => ctx.go.results(r)),
+            onQuit: run?.onQuit ?? (() => ctx.go.select()),
             onStudio: () => ctx.go.studio(),
-            onRetry: () => ctx.play(chart, practice, track, external),
+            onRetry: () => ctx.play(chart, practice, track, external, run),
+            ...(run?.marathon ? { marathon: run.marathon } : {}),
+            audioFile: external && chart.meta.trackId ? (sessionAudio.get(chart.meta.trackId) ?? null) : null,
+            ...(opts.spotifyAnalysis ? { spotifyAnalysis: opts.spotifyAnalysis } : {}),
+            ...(run?.onEndMarathon ? { onEndMarathon: run.onEndMarathon } : {}),
             ...(opts.lyrics ? { mountLyrics: opts.lyrics } : {}),
             onSettingsChange: (patch) => ctx.setSettings(sanitizeSettings({ ...ctx.settings, ...patch })),
           }),
@@ -197,6 +203,7 @@ export function mountGameApp(root: HTMLElement, opts: GameAppOptions = {}): Game
         input.click();
       }),
     sessionAudio,
+    showScreen: (name, mount) => show(mount, name),
     get lastRun() {
       return lastRun;
     },
@@ -204,6 +211,7 @@ export function mountGameApp(root: HTMLElement, opts: GameAppOptions = {}): Game
       select: () => show((c) => mountSelect(ctx, c), "select"),
       results: (r) => show((c) => mountResults(ctx, c, r), "results"),
       charts: () => show((c) => mountCharts(ctx, c), "charts"),
+      achievements: () => show((c) => mountAchievements(ctx, c), "achievements"),
       settings: () =>
         show(
           (c) =>
@@ -225,6 +233,7 @@ export function mountGameApp(root: HTMLElement, opts: GameAppOptions = {}): Game
     sel,
   };
   void ctx.refreshCharts();
+  ensureProgress(ctx.settings); // first start: build progress from past plays, keep cosmetics in use unlocked
 
   const unprovideApp = provideDiagnostics("Application", () => {
     const s = ctx.settings;
@@ -253,7 +262,7 @@ export function mountGameApp(root: HTMLElement, opts: GameAppOptions = {}): Game
   });
 
   ctx.go.select();
-  const screens: Record<AppScreen, () => void> = { select: ctx.go.select, charts: ctx.go.charts, settings: ctx.go.settings, studio: ctx.go.studio, diagnostics: ctx.go.diagnostics };
+  const screens: Record<AppScreen, () => void> = { select: ctx.go.select, charts: ctx.go.charts, achievements: ctx.go.achievements, settings: ctx.go.settings, studio: ctx.go.studio, diagnostics: ctx.go.diagnostics };
   return {
     show: (screen) => screens[screen](),
     openTrackList: (name, tracks, focusUri, contextUri) => {

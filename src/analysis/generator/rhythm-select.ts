@@ -3,7 +3,7 @@
 
 import type { Onset, RhythmAnalysis } from "../rhythm.ts";
 import { energyAt } from "../rhythm.ts";
-import type { Profile } from "./profiles.ts";
+import { STYLES, type Profile, type StyleRules } from "./profiles.ts";
 
 export interface Slot {
   t: number;
@@ -60,7 +60,7 @@ export function segmenting(a: RhythmAnalysis): Segmenting {
 }
 
 /** Builds the metrical grid and scores each slot. */
-export function buildSlots(a: RhythmAnalysis, seg: Segmenting): { slots: Slot[]; gridded: boolean; beatMs: number } {
+export function buildSlots(a: RhythmAnalysis, seg: Segmenting, style: StyleRules = STYLES.balanced): { slots: Slot[]; gridded: boolean; beatMs: number } {
   const beatMs = a.bpm ? 60000 / a.bpm : 500;
   const usable = a.beats.length >= 8 && a.bpm !== null;
   const slots: Slot[] = [];
@@ -122,17 +122,24 @@ export function buildSlots(a: RhythmAnalysis, seg: Segmenting): { slots: Slot[];
     let localMax = 0;
     for (let q = k - 4; q <= k + 4; q++) localMax = Math.max(localMax, slots[q]?.onset?.strength ?? 0);
     const contrast = localMax > 0 ? s.onset.strength / localMax : 1;
-    s.sal = Math.min(1, 0.42 * s.onset.strength + 0.18 * (s.onset.perc ?? 0.5) + 0.15 * contrast + 0.25 * s.metric);
+    // Melodic change since the previous sounded slot (a new note is worth playing even when quiet).
+    let prevPitch = s.onset.pitch ?? 0.5;
+    for (let q = k - 1; q >= Math.max(0, k - 8); q--) if (slots[q]!.onset) {
+      prevPitch = slots[q]!.onset!.pitch ?? prevPitch;
+      break;
+    }
+    const pitchMove = Math.min(1, Math.abs((s.onset.pitch ?? 0.5) - prevPitch) * 4);
+    s.sal = Math.min(1, 0.4 * s.onset.strength + 0.16 * (s.onset.perc ?? 0.5) * style.percWeight + 0.08 * pitchMove * style.pitchWeight + 0.13 * contrast + 0.23 * s.metric);
   }
   return { slots, gridded: true, beatMs };
 }
 
 /**
- * Picks notes per phrase: strongest slots up to a density that follows the
- * phrase's intensity, with spacing limits, then nudges bars toward the
- * phrase's common rhythm so motifs repeat, and caps fast runs.
+ * Picks notes per phrase: strongest slots up to a density set by the section's
+ * potential (and only nudged by loudness), with spacing limits; nudges bars
+ * toward the phrase's common rhythm so motifs repeat; caps fast runs.
  */
-export function selectNotes(slots: Slot[], seg: Segmenting, p: Profile, densityScale = 1): Slot[] {
+export function selectNotes(slots: Slot[], seg: Segmenting, p: Profile, densityScale = 1, potential: number[] = [], style: StyleRules = STYLES.balanced): Slot[] {
   const chosen: Slot[] = [];
   const bySeg = new Map<number, Slot[]>();
   const allBySeg = new Map<number, Slot[]>();
@@ -148,7 +155,13 @@ export function selectNotes(slots: Slot[], seg: Segmenting, p: Profile, densityS
   for (const [si, cands] of bySeg) {
     const sg = seg.segments[si]!;
     const secs = Math.max(0.5, (sg.end - sg.start) / 1000);
-    const target = Math.max(1, Math.round(p.nps * densityScale * secs * (0.3 + 0.85 * sg.intensity)));
+    const pot = Math.min(1, (potential[si] ?? 0.35) * style.potentialScale);
+    // Potential-based density, but never more than this difficulty's share of the attacks that are there.
+    const attacks = cands.filter((s) => s.onset).length;
+    const byPotential = Math.round((p.npsBase + p.npsRange * pot) * densityScale * secs * (0.8 + 0.3 * sg.intensity));
+    // The share cap never goes below the difficulty's base density (easy charts stay musical, not stripped).
+    const shareCap = Math.max(Math.ceil(attacks * Math.min(1, p.attackShare * style.attackScale * densityScale)), Math.round(p.npsBase * densityScale * secs));
+    const target = Math.max(1, attacks ? Math.min(byPotential, shareCap) : byPotential);
     const ranked = [...cands].sort((a, b) => b.sal - a.sal || a.t - b.t);
     const pick: Slot[] = [];
     const ok = (s: Slot) => pick.every((x) => Math.abs(x.t - s.t) >= p.minGapMs);
@@ -196,11 +209,12 @@ export function selectNotes(slots: Slot[], seg: Segmenting, p: Profile, densityS
     chosen.push(...pick);
   }
   chosen.sort((a, b) => a.t - b.t);
-  return capRuns(chosen, p);
+  const songPot = potential.length ? potential.reduce((x, y) => x + y, 0) / potential.length : 0.35;
+  return capRuns(chosen, p, Math.round(p.maxRun * (0.7 + 0.8 * Math.min(1, songPot * style.potentialScale))));
 }
 
 /** Limits runs of notes at sixteenth-or-faster spacing to p.maxRun by thinning the weakest. */
-function capRuns(notes: Slot[], p: Profile): Slot[] {
+function capRuns(notes: Slot[], p: Profile, maxRun = p.maxRun): Slot[] {
   const out = [...notes];
   let changed = true;
   while (changed) {
@@ -209,7 +223,7 @@ function capRuns(notes: Slot[], p: Profile): Slot[] {
     for (let i = 1; i <= out.length; i++) {
       const fast = i < out.length && out[i]!.t - out[i - 1]!.t <= out[i]!.beatLen * 0.27;
       if (fast) continue;
-      if (i - start > p.maxRun) {
+      if (i - start > maxRun) {
         let weakest = start + 1;
         for (let k = start + 1; k < i - 1; k++) if (out[k]!.sal < out[weakest]!.sal) weakest = k;
         out.splice(weakest, 1);
@@ -223,7 +237,7 @@ function capRuns(notes: Slot[], p: Profile): Slot[] {
 }
 
 /** Marks holds on sustained, mostly harmonic events and chords on strong accents. */
-export function shapeEvents(notes: Slot[], seg: Segmenting, p: Profile, rand: () => number): NoteEvent[] {
+export function shapeEvents(notes: Slot[], seg: Segmenting, p: Profile, rand: () => number, potential: number[] = [], style: StyleRules = STYLES.balanced): NoteEvent[] {
   const events: NoteEvent[] = notes.map((s, i) => ({
     t: s.t,
     sal: s.sal,
@@ -243,7 +257,7 @@ export function shapeEvents(notes: Slot[], seg: Segmenting, p: Profile, rand: ()
   for (const { e, next } of holdCands) {
     const seg = e.slot.segment;
     const used = holdBudget.get(seg) ?? 0;
-    if (used >= Math.max(1, Math.round(p.holdRate * (segCount.get(seg) ?? 0)))) continue;
+    if (used >= Math.max(1, Math.round(p.holdRate * style.holdScale * (segCount.get(seg) ?? 0)))) continue;
     const gap = Math.max(e.slot.beatLen / 4, 120);
     const end = Math.round(Math.min(e.t + e.slot.onset!.sustain!, next - gap));
     // Snap the release to the grid (quarter-beat steps from the start).
@@ -261,7 +275,10 @@ export function shapeEvents(notes: Slot[], seg: Segmenting, p: Profile, rand: ()
       .filter((e) => {
         const o = e.slot.onset;
         const intensity = seg.segments[e.slot.segment]?.intensity ?? 0.5;
-        if (!o || e.holdEnd !== undefined || e.slot.level > 0 || intensity < 0.45) return false;
+        const pot = potential[e.slot.segment] ?? 0.35;
+        // Off-beat accents qualify only on hard charts in sections with real rhythmic material.
+        const offbeatOk = e.slot.level === 1 && p.maxChord > 1 && !p.chordsAtPhraseStartOnly && pot >= 0.45 && e.sal >= 0.7;
+        if (!o || e.holdEnd !== undefined || (e.slot.level > 0 && !offbeatOk) || intensity < 0.4) return false;
         if (p.chordsAtPhraseStartOnly && !(e.phraseStart && intensity > 0.7)) return false;
         return e.sal >= 0.55 && (o.band === "low" || (o.perc ?? 0) > 0.6);
       })
@@ -273,7 +290,8 @@ export function shapeEvents(notes: Slot[], seg: Segmenting, p: Profile, rand: ()
       if (chordTimes.some((t) => Math.abs(t - e.t) < chordGapMs)) continue;
       const segId = e.slot.segment;
       const used = chordBudget.get(segId) ?? 0;
-      if (used >= Math.max(e.phraseStart ? 1 : 0, Math.round(p.chordRate * (segCount.get(segId) ?? 0)))) continue;
+      const rate = p.chordRate * style.chordScale * (0.5 + (potential[segId] ?? 0.35));
+      if (used >= Math.max(e.phraseStart ? 1 : 0, Math.round(rate * (segCount.get(segId) ?? 0)))) continue;
       const intensity = seg.segments[segId]?.intensity ?? 0.5;
       e.size = p.maxChord === 3 && e.phraseStart && intensity > 0.85 && rand() < 0.6 ? 3 : 2;
       chordBudget.set(segId, used + 1);

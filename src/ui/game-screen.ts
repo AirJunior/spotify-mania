@@ -18,8 +18,18 @@ import { playfieldConfig } from "./appearance.ts";
 import type { Settings } from "../settings/settings.ts";
 import { el } from "./dom.ts";
 import { mountSongInfo } from "./song-info.ts";
-import { bestScore, recordRun, type PbOutcome } from "./best-scores.ts";
+import { bestFor, bestScore, recordRun, type PbOutcome } from "./best-scores.ts";
 import { mountBackground } from "../customize/backgrounds.ts";
+import { applyLaneMods, fadeOf, failsOn, laneMap, modsLabel, originalIndices, type ModId } from "../core/gameplay/mods.ts";
+import { buildTimeline, ghostAt, LeadTracker, PARTS, summarize, type GhostEvent, type GhostSummary } from "../core/gameplay/ghost.ts";
+import { pickGhost, saveGhost } from "./ghosts.ts";
+import { hitDeltas, sectionAnalysis, timingStats, type SectionResult } from "../progress/analytics.ts";
+import { DEFAULT_RULES } from "../core/scoring/scoring.ts";
+import { mountEnvironment, resolveSignal } from "./environment-setup.ts";
+import { recordRunProgress } from "./progress.ts";
+import type { Achievement } from "../progress/achievements.ts";
+import { SIGNAL_LABELS } from "../render/environment.ts";
+import type { RhythmAnalysis } from "../analysis/rhythm.ts";
 
 export interface RunResult {
   chart: Chart;
@@ -42,6 +52,29 @@ export interface RunResult {
   endedEarly: boolean;
   /** Personal-best comparison (null when the run doesn't count: practice, slowed down, ended early). */
   pb: PbOutcome | null;
+  /** Mods the run was played with. */
+  mods: ModId[];
+  /** A fail mod (Sudden Death, Perfect) ended the run. */
+  failed: boolean;
+  /** Marathon chain (combo carried across songs) at the end of this song, and its best so far. */
+  chain: { end: number; best: number } | null;
+  /** Achievements this run unlocked (shown on results, never during play). */
+  unlocked: Achievement[];
+  /** Comparison with the ghost raced (null when none). */
+  ghost: GhostSummary | null;
+  /** Hit timings of this run (taps and hold starts, ms; + = late) for the timing graph. */
+  hitTiming: number[];
+  /** Accuracy per section of this run (null when too few judgements). */
+  sections: SectionResult[] | null;
+}
+
+/** Marathon progress shown in the HUD (combo carries over between songs). */
+export interface MarathonHud {
+  index: number;
+  count: number;
+  totalScore: number;
+  chain: number;
+  bestChain: number;
 }
 
 export interface GameScreenOptions {
@@ -60,6 +93,15 @@ export interface GameScreenOptions {
   onStudio?: () => void;
   /** Saves settings changed from the pause menu (note speed, offsets, effects, lyrics). */
   onSettingsChange?: (patch: Partial<Settings>) => void;
+  /** Mods for this run (default: the saved ones). */
+  mods?: ModId[];
+  /** Part of a playlist marathon. */
+  marathon?: MarathonHud;
+  /** Marathon: leave the whole marathon (pause menu). */
+  onEndMarathon?: () => void;
+  /** Music signals for the reactive environment: the local audio file being played, or Spotify's analysis. */
+  audioFile?: File | null;
+  spotifyAnalysis?: (uri: string) => Promise<RhythmAnalysis | null>;
 }
 
 const HUD_INTERVAL_MS = 100;
@@ -77,6 +119,65 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   const spotify = o.spotify ?? null;
   const practice = spotify ? false : o.practice; // Spotify playback speed can't be changed
   const rate = practice ? settings.practiceRate : 1;
+  const mods = o.mods ?? settings.mods;
+  const laneSeed = (Math.random() * 2 ** 32) >>> 0;
+  const played = applyLaneMods(chart, mods, laneSeed);
+  const lanesNow = laneMap(mods, laneSeed);
+  // Played note index → original chart index (lane mods re-sort notes), so recordings line up with the chart.
+  const origIndex = originalIndices(chart, played, lanesNow);
+  // ---- Ghost rival: a recorded run on this exact chart version (none recorded = no ghost) ----
+  const ghostOpt = pickGhost(chart, settings.ghostSource);
+  const ghostTl = ghostOpt ? buildTimeline(chart, ghostOpt.run, DEFAULT_RULES) : null;
+  let lead = new LeadTracker(DEFAULT_RULES.maxScore);
+  const recording: GhostEvent[] = [];
+  let ghostSummary: GhostSummary | null = null;
+  const ghostEl = el("div", { className: "smania-hud-ghost", hidden: !ghostTl || !settings.ghostCompare });
+  let ghostFlashUntil = 0;
+  const marathon = o.marathon ?? null;
+  let chain = marathon?.chain ?? 0;
+  let bestChain = marathon?.bestChain ?? 0;
+  let failed = false;
+  let failPending = false;
+  const marathonEl = el("div", { className: "smania-hud-marathon", hidden: !marathon });
+  // ---- Scoreboard (osu!mania / Quaver style): you against your personal best, re-ranked live ----
+  const pbRecord = bestFor(chart);
+  type BoardRow = { key: string; name: string; li: HTMLElement; score: HTMLElement; sub: HTMLElement; rank: HTMLElement; value: number };
+  const boardRows: BoardRow[] = [];
+  const board = el("ol", { className: "smania-board", "aria-label": "Scoreboard", hidden: !settings.showScoreboard });
+  const addRow = (key: string, name: string, sub: string, value: number) => {
+    const rank = el("span", { className: "smania-board-rank" });
+    const score = el("b", null, value.toLocaleString("en-US"));
+    const subEl = el("span", { className: "smania-board-sub" }, sub);
+    const li = el("li", { className: `smania-board-row is-${key}` }, rank, el("span", { className: "smania-board-name" }, name), score, subEl);
+    board.append(li);
+    boardRows.push({ key, name, li, score, sub: subEl, rank, value });
+  };
+  if (pbRecord) addRow("pb", "Personal best", `${pbRecord.best.grade} · ${(pbRecord.best.accuracy * 100).toFixed(2)}%${pbRecord.best.fullCombo ? " · FC" : ""}`, pbRecord.best.score);
+  addRow("you", "You", "", 0);
+  let youRank = -1;
+  /** Live values in; rows re-ranked (ties keep the recorded score above). */
+  const updateBoard = (you: number, youSub: string, ghost: { score: number; sub: string } | null) => {
+    for (const r of boardRows) {
+      if (r.key === "you") r.value = you;
+      if (r.key === "ghost" && ghost) r.value = ghost.score;
+    }
+    const you$ = boardRows.find((r) => r.key === "you")!;
+    you$.score.textContent = you.toLocaleString("en-US");
+    you$.sub.textContent = youSub;
+    const g$ = boardRows.find((r) => r.key === "ghost");
+    if (g$ && ghost) (g$.score.textContent = Math.round(ghost.score).toLocaleString("en-US")), (g$.sub.textContent = ghost.sub);
+    const order = [...boardRows].sort((a, b) => b.value - a.value || (a.key === "you" ? 1 : b.key === "you" ? -1 : 0));
+    order.forEach((r, i) => {
+      r.li.style.setProperty("--rank", String(i));
+      r.rank.textContent = `#${i + 1}`;
+    });
+    const nowRank = order.indexOf(you$);
+    if (youRank >= 0 && nowRank < youRank && motion) you$.li.animate([{ filter: "brightness(1.8)" }, { filter: "none" }], { duration: 500, easing: "ease-out" });
+    youRank = nowRank;
+  };
+  if (ghostTl && ghostOpt) addRow("ghost", "Ghost", "", 0);
+  board.style.setProperty("--rows", String(boardRows.length));
+  updateBoard(0, "", ghostTl ? { score: 0, sub: "" } : null);
 
   // ---- HUD (text updated in place, throttled) ----
   const scoreEl = el("div", { className: "smania-hud-score" });
@@ -121,7 +222,8 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       el(
         "aside",
         { className: "smania-hud is-left" },
-        el("div", { className: "smania-hud-label" }, label),
+        el("div", { className: "smania-hud-label" }, label, mods.length ? el("span", { className: "smania-hud-mods", title: "Mods" }, modsLabel(mods)) : ""),
+        marathonEl,
         spotify ? songInfoHost : el("div", { className: "smania-hud-title" }, chart.meta.title),
         spotify ? null : el("div", { className: "smania-hud-artist" }, chart.meta.artist),
         timeEl,
@@ -132,8 +234,10 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       el(
         "aside",
         { className: "smania-hud is-right" },
+        board,
         scoreEl,
         bestEl,
+        ghostEl,
         accEl,
         el(
           "dl",
@@ -153,7 +257,22 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
 
   // Gameplay background (only when the gameplay screen has its own in the look).
   const unmountBg = mountBackground(root.firstElementChild as HTMLElement, "gameplay", true);
-  const renderer = new PlayfieldRenderer(stage, playfieldConfig(settings));
+  const renderer = new PlayfieldRenderer(stage, { ...playfieldConfig(settings), fade: fadeOf(mods) });
+  if (ghostTl && settings.ghostMarks !== "none") {
+    const off = chart.timing.offsetMs;
+    const n = ghostTl.times.length;
+    const targets = new Float64Array(n);
+    const lanes = new Uint8Array(n);
+    for (let k = 0; k < n; k++) {
+      const note = chart.notes[ghostTl.notes[k]!]!;
+      targets[k] = (PARTS[ghostTl.parts[k]!] === "tail" ? note.end! : note.t) + off;
+      lanes[k] = lanesNow[note.lane]!;
+    }
+    renderer.setGhost({ times: ghostTl.times, targets, lanes, judgements: ghostTl.judgements, style: settings.ghostMarks, opacity: settings.ghostOpacity });
+  }
+  const gameRoot = root.firstElementChild as HTMLElement;
+  const env = mountEnvironment(gameRoot, stage, settings);
+  const stopSignal = resolveSignal({ chart, spotifyUri: spotify && !o.audioFile ? spotify.track.uri : null, spotifyAnalysis: o.spotifyAnalysis, audioFile: o.audioFile ?? null }, (sig) => env.renderer.setSignal(sig));
   // Beat pulse only when the tempo is trustworthy (authored, or confidently detected).
   const an = chart.meta.generator?.analysis;
   if (!an || an.bpmConfidence >= 0.6) renderer.setBeats(chart.timing.bpm ?? [], chart.timing.offsetMs);
@@ -161,6 +280,9 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   const pbEligible = !practice && rate === 1;
   const prevBest = pbEligible ? bestScore(chart) : 0;
   let pb: PbOutcome | null = null;
+  let unlocked: Achievement[] = [];
+  let hitTiming: number[] = [];
+  let sections: SectionResult[] | null = null;
   let shownBest = false;
   let lastScore = 0;
   let lastAcc = 1;
@@ -182,6 +304,8 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   let finishTimer: ReturnType<typeof setTimeout> | undefined;
   let resumeTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
+  /** Spotify-synced runs: countdown length to show once the rewound music is playing (0 = none). */
+  let pendingCountdown = 0;
   let endedEarly = false;
   // Spotify-mode state.
   let overlay: Overlay | null = null;
@@ -191,23 +315,35 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   let lastIngest: IngestResult | null = null;
   const syncStats = { synced: 0, snaps: 0, jumps: 0, maxSlewErr: 0 };
 
-  const game = new Game(chart, {
+  const game = new Game(played, {
     clock,
     windows: settings.windows,
     countdownMs: settings.countdownMs,
     audioOffsetMs: settings.audioOffsetMs,
     resumeCountdown: !spotify,
-    onJudgement: (lane, j, part, delta) => {
+    resumeCountdownMs: settings.resumeCountdownMs,
+    onJudgement: (lane, j, part, delta, noteIndex) => {
+      const orig = origIndex[noteIndex] ?? -1;
+      if (orig >= 0) recording.push({ note: orig, part, j, delta });
       renderer.onJudgement(lane, j, part, delta, performance.now());
       hudDirty = true;
+      if (DEFAULT_RULES.breaksCombo[j]) chain = 0;
+      else if (++chain > bestChain) bestChain = chain;
+      if (!failed && failsOn(mods, j)) failPending = true; // handled after the judgement, outside the session update
     },
     onPhaseChange: (phase) => onPhase(phase),
   });
 
   function ingest(perf: number): void {
-    if (!sync || !spotify || interrupted) return;
+    if (!sync || !spotify || interrupted || coasting) return;
     const s = spotify.source.snapshot(perf);
     if (!s.available || s.track?.uri !== spotify.track.uri) return;
+    if (s.track?.durationMs) trackDurMs = s.track.durationMs;
+    // Stopped and back at (or near) the start after reaching the end of the song: the song is over.
+    if (startedPlayback && !s.playing && s.positionMs < 1500 && furthestPosition() > 5000 && (chartDone() || nearTrackEnd(13000))) {
+      musicEnded(perf);
+      return;
+    }
     const r = sync.ingest({ positionMs: s.positionMs, atPerfMs: s.atPerfMs, advancing: s.playing && !s.buffering }, perf);
     lastIngest = r;
     if (r.kind === "synced") {
@@ -218,7 +354,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     else if (r.kind === "jump") {
       syncStats.jumps++;
       // The song looped (repeat one) or skipped after the chart was done: that is the end, not an interruption.
-      if (chartDone()) {
+      if (chartDone() || nearTrackEnd(13000)) {
         musicEnded(perf);
         return;
       }
@@ -229,8 +365,19 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     }
   }
 
-  /** Song time last seen while playing (before any jump or track change). */
+  /**
+   * Furthest song time reached while playing. Never moves backwards: at the end of a track Spotify
+   * may report "paused at 0:00", which must not look like the run is back at the start.
+   */
   let lastSongTime = -Infinity;
+  /** Spotify's length of the track (ms), seen while playing. */
+  let trackDurMs = 0;
+  /** The music ended near the end of the song: the game finishes the remaining notes on its own clock. */
+  let coasting = false;
+  /** Position Spotify would report for our furthest song time. */
+  const furthestPosition = () => lastSongTime + settings.audioOffsetMs;
+  /** Within the last `ms` of the track (by the furthest point reached). */
+  const nearTrackEnd = (ms: number) => trackDurMs > 0 && furthestPosition() >= trackDurMs - ms;
   /** True once every note has passed (allowing 1.5 s), so the music moving on ends the run normally. */
   const chartDone = () => lastSongTime >= game.session.lastNoteEnd - 1500;
   /**
@@ -239,6 +386,17 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
    * and the run still counts toward personal bests.
    */
   const musicEnded = (perf: number) => {
+    // Notes left in the last stretch (crossfade, or audio offset delaying the final notes): play them out
+    // on the game's own clock instead of cutting them off. At most ~13 s (Spotify's longest crossfade).
+    if (sync && !coasting && !game.session.complete && (game.phase === "playing" || game.phase === "paused") && game.session.lastNoteEnd - lastSongTime <= 13000) {
+      coasting = true;
+      sync.coast(perf);
+      if (game.phase === "paused") {
+        setOverlay(null);
+        game.resume(perf);
+      }
+      return;
+    }
     endedEarly = !game.session.complete;
     game.end(perf);
   };
@@ -252,18 +410,47 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       ingest(now);
     }
     game.tick(now);
-    if (game.phase === "playing") lastSongTime = game.songTime(now);
+    if (failPending) fail(now);
+    if (game.phase === "playing") lastSongTime = Math.max(lastSongTime, game.songTime(now));
     renderer.draw(game, now);
+    env.draw(game.songTime(now), now, game.phase === "playing");
     if ((hudDirty || now - lastHudAt >= 500) && now - lastHudAt >= HUD_INTERVAL_MS) updateHud(now);
   });
 
   const setText = (node: HTMLElement, text: string) => {
     if (node.textContent !== text) node.textContent = text;
   };
+  /** A fail mod was triggered: the run ends now (remaining notes count as misses). */
+  function fail(perf: number): void {
+    failPending = false;
+    if (failed || game.phase === "finished" || game.phase === "idle") return;
+    failed = true;
+    root.querySelector(".smania-game")?.classList.add("is-failed");
+    if (spotify && startedPlayback && !coasting) void spotify.source.pause();
+    game.end(perf);
+  }
+
   function updateHud(now: number): void {
     lastHudAt = now;
     hudDirty = false;
     const sc = game.session.score;
+    if (settings.showScoreboard) {
+      const g = ghostTl ? ghostAt(ghostTl, game.songTime(now)) : null;
+      updateBoard(sc.score, `${(sc.accuracy * 100).toFixed(2)}% · ${sc.combo}x`, g ? { score: g.score, sub: `${(g.accuracy * 100).toFixed(2)}% · ${g.combo}x` } : null);
+    }
+    if (ghostTl && settings.ghostCompare && game.phase !== "idle") {
+      const t = game.songTime(now);
+      const g = ghostAt(ghostTl, t);
+      const diff = sc.score - g.score;
+      const changed = sc.judged > 0 ? lead.update(t, diff) : null;
+      if (changed) ghostFlashUntil = now + 1800;
+      const who = ghostOpt!.label === "Personal best" ? "your PB" : ghostOpt!.label === "Previous attempt" ? "your last run" : "the ghost";
+      const text = now < ghostFlashUntil ? (lead.lead === "ahead" ? `Overtook ${who}` : `Fell behind ${who}`) : `${diff >= 0 ? "+" : "−"}${Math.abs(Math.round(diff)).toLocaleString("en-US")} vs ${ghostOpt!.label.toLowerCase()} · combo ${sc.combo} / ${g.combo}`;
+      setText(ghostEl, text);
+      ghostEl.dataset["side"] = Math.abs(diff) < DEFAULT_RULES.maxScore * 0.004 ? "even" : diff > 0 ? "ahead" : "behind";
+      ghostEl.classList.toggle("is-flash", now < ghostFlashUntil);
+    }
+    if (marathon) setText(marathonEl, `Marathon ${marathon.index + 1} / ${marathon.count} · ${(marathon.totalScore + sc.score).toLocaleString("en-US")} total · chain ${chain}`);
     setText(scoreEl, sc.score.toLocaleString("en-US"));
     setText(accEl, `${(sc.accuracy * 100).toFixed(2)}%`);
     hudFeedback(sc.score, sc.accuracy, sc.judged > 0);
@@ -278,6 +465,16 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   /** Clears per-attempt HUD feedback (restart). */
   function resetFeedback(): void {
     lastSongTime = -Infinity;
+    coasting = false;
+    env.restart();
+    recording.length = 0;
+    lead = new LeadTracker(DEFAULT_RULES.maxScore);
+    ghostSummary = null;
+    ghostFlashUntil = 0;
+    failed = false;
+    failPending = false;
+    chain = marathon?.chain ?? 0;
+    root.querySelector(".smania-game")?.classList.remove("is-failed");
     shownBest = false;
     bestEl.hidden = true;
     lastScore = 0;
@@ -326,6 +523,13 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       late: sc.late,
       endedEarly,
       pb,
+      mods: [...mods],
+      failed,
+      chain: marathon ? { end: chain, best: bestChain } : null,
+      unlocked,
+      ghost: ghostSummary,
+      hitTiming,
+      sections,
     };
   }
 
@@ -343,7 +547,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     const title = spotify?.track.title ?? "";
     const src = spotify?.source.name ?? "Spotify";
     const views: Record<Overlay, [string, string, HTMLButtonElement[], string]> = {
-      paused: ["Paused", "", [button("Resume", true, resume), button("Restart", false, restart), button("Quit", false, o.onQuit)], "Esc to resume"],
+      paused: ["Paused", marathon ? `Marathon: song ${marathon.index + 1} of ${marathon.count}.` : "", [button("Resume", true, resume), button("Restart", false, restart), button("Quit", false, o.onQuit)], "Esc to resume"],
       "spotify-paused": ["Paused", `Playback was paused in ${src}. Resume here${src === "Spotify" ? " or in Spotify" : ""}.`, [button("Resume", true, resume), button("Restart", false, restart), button("Quit", false, o.onQuit)], "Esc to resume"],
       resuming: ["Resuming…", `Waiting for ${src} to play.`, [button("Quit", false, o.onQuit)], ""],
       jump: ["Playback jumped", `The song position changed in ${src}. Notes you skipped will count as misses if you continue.`, [button("Continue", true, resume), button("Restart", false, restart), button("Quit", false, o.onQuit)], ""],
@@ -353,6 +557,11 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       failed: ["Couldn't start", detail || `${src} didn't start “${title}”.`, [button("Try again", true, o.onRetry), button("Quit", false, o.onQuit)], ""],
     };
     const [t, msg, actions, hint] = views[kind];
+    if (marathon) {
+      // In a marathon, quitting skips to the next song; the whole marathon can be ended from any overlay.
+      for (const b of actions) if (b.textContent === "Quit") b.textContent = "Skip song";
+      if (o.onEndMarathon) actions.push(button("End marathon", false, o.onEndMarathon));
+    }
     ovTitle.textContent = t;
     ovMsg.textContent = msg;
     ovMsg.hidden = !msg;
@@ -365,6 +574,11 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   }
 
   function onPhase(phase: GamePhase): void {
+    if (phase === "playing" && pendingCountdown) {
+      renderer.setResumeCountdown(performance.now() + pendingCountdown);
+      pendingCountdown = 0;
+    }
+    if (phase === "paused") renderer.setResumeCountdown(null);
     if (phase === "paused" && overlay === null) setOverlay("paused");
     if (phase !== "paused" && (overlay === "paused" || overlay === "spotify-paused" || overlay === "jump" || overlay === "resuming")) setOverlay(null);
     if (phase === "countdown" || phase === "playing") {
@@ -376,8 +590,22 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     renderer.draw(game, now);
     updateHud(now);
     if (phase === "finished") {
+      env.finish();
       const sc = game.session.score;
-      if (pbEligible && !interrupted) pb = recordRun(chart, { score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, grade: grade(sc.accuracy), fullCombo: sc.fullCombo });
+      const timing = timingStats(hitDeltas(recording), { min: 1 });
+      const playedMs = Math.round(Math.max(0, Math.min(game.durationMs, lastSongTime > 0 ? lastSongTime : game.songTime(performance.now()))));
+      hitTiming = hitDeltas(recording);
+      sections = sectionAnalysis(chart, recording);
+      if (pbEligible && !interrupted && !failed)
+        pb = recordRun(chart, {
+          score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, grade: grade(sc.accuracy), fullCombo: sc.fullCombo,
+          counts: { ...sc.counts }, ...(timing ? { mean: Math.round(timing.mean * 10) / 10, sd: Math.round(timing.sd * 10) / 10 } : {}), off: settings.audioOffsetMs, ms: playedMs,
+        });
+      // Achievements count every real run (failed ones too, as plays); practice and slowed-down runs don't.
+      if (ghostTl && ghostOpt) ghostSummary = summarize(ghostOpt.label, ghostOpt.run, ghostTl, { score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, counts: sc.counts }, lead);
+      // Record this run as a ghost (only real, complete-enough runs: not practice, slowed down, interrupted or failed).
+      if (pbEligible && !interrupted && !failed) saveGhost(chart, { score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, fullCombo: sc.fullCombo, mods, events: recording });
+      if (pbEligible && !interrupted) unlocked = recordRunProgress(settings, { chart, score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, fullCombo: sc.fullCombo, counts: sc.counts, failed, mods, pb, playedMs });
       finishTimer = setTimeout(() => o.onFinish(result()), RESULTS_DELAY_MS);
     }
   }
@@ -385,16 +613,30 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   function pause(): void {
     if (game.phase !== "countdown" && game.phase !== "playing") return;
     game.pause(performance.now());
-    if (spotify && startedPlayback) void spotify.source.pause();
+    if (spotify && startedPlayback && !coasting) void spotify.source.pause();
   }
 
   function resume(): void {
     if (game.phase !== "paused" || interrupted) return;
-    if (!spotify || !startedPlayback) {
+    if (!spotify || !startedPlayback || coasting) {
       game.resume(performance.now());
       return;
     }
-    // Spotify drives time: ask it to play; the game resumes when it reports playing.
+    // Spotify drives time. Rewind the music by the countdown and play: the notes scroll back in with it and you
+    // reach the point where you paused as the countdown ends (notes before it were already played).
+    const back = settings.resumeCountdownMs;
+    if (back > 0) {
+      pendingCountdown = back;
+      const target = game.songTime(performance.now());
+      void spotify.source.seek(Math.max(0, target + settings.audioOffsetMs - back)).then(() => playSpotify());
+      return;
+    }
+    playSpotify();
+  }
+
+  /** Spotify-synced: the resume countdown ran out (or there is none). */
+  function playSpotify(): void {
+    if (!spotify) return;
     setOverlay("resuming");
     void spotify.source.play();
     clearTimeout(resumeTimer);
@@ -516,7 +758,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
         b.textContent = "Leave run and open Studio";
         return;
       }
-      if (spotify && startedPlayback) void spotify.source.pause();
+      if (spotify && startedPlayback && !coasting) void spotify.source.pause();
       o.onStudio?.();
     });
     return el("div", { className: "smania-po-row is-wide" }, b, note);
@@ -539,7 +781,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
 
   // ---- Spotify events ----
   const onPlayback = (e: PlaybackEvent) => {
-    if (!spotify || interrupted || disposed || game.phase === "finished" || overlay === "preparing") return;
+    if (!spotify || interrupted || disposed || coasting || game.phase === "finished" || overlay === "preparing") return;
     const now = performance.now();
     if (e.type === "availability" && !e.available) {
       interrupted = true;
@@ -550,7 +792,8 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     if (e.type === "track") {
       if (e.track?.uri === spotify.track.uri) return;
       // Ended naturally, or moved on (crossfade, next in playlist) once the chart was essentially done.
-      if (startedPlayback && e.previous?.uri === spotify.track.uri && (e.previousEndedNaturally || chartDone())) {
+      // (nearTrackEnd covers crossfade, which moves on up to 12 s before the end.)
+      if (startedPlayback && e.previous?.uri === spotify.track.uri && (e.previousEndedNaturally || chartDone() || nearTrackEnd(13000))) {
         musicEnded(now);
         return;
       }
@@ -564,7 +807,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       if (!startedPlayback) return; // during prepare/lead-in Spotify is paused on purpose
       if (!e.playing) {
         const dur = s.track?.durationMs ?? 0;
-        if ((dur > 0 && positionAt(s, now) >= dur - 2500) || chartDone()) {
+        if ((dur > 0 && positionAt(s, now) >= dur - 2500) || chartDone() || nearTrackEnd(2500)) {
           musicEnded(now);
           return;
         }
@@ -615,6 +858,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       { label: "Frame loop", value: loop.running ? "running" : "stopped (idle phases draw once)" },
       { label: "Input", value: `${input.isAttached ? "attached" : "detached"} · keys ${input.getBindings().map(keyLabel).join(" ")}`, status: input.isAttached ? ("ok" as const) : ("warn" as const) },
       { label: "Renderer", value: `Canvas 2D · ${Math.round(info.cssW)}×${Math.round(info.cssH)} css px @ ${info.dpr.toFixed(2)}x · effects ${info.effects}` },
+      { label: "Environment", value: settings.effects === "off" || settings.envStyle === "off" ? "off" : `${settings.envStyle} · signal: ${env.renderer.signalKind ? SIGNAL_LABELS[env.renderer.signalKind] : "none yet"} · ${env.renderer.stats.draws} draws · resolution ${Math.round(env.renderer.stats.scale * 100)} %${env.renderer.stats.slowFrames ? ` (lowered ${env.renderer.stats.slowFrames}× for speed)` : ""}` },
       { label: "Judged", value: `${sc.judged} / ${sc.totalObjects} · score ${sc.score} · combo ${sc.combo}` },
     ];
     if (spotify) {
@@ -642,6 +886,8 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     loop.stop();
     input.detach();
     renderer.dispose();
+    stopSignal();
+    env.dispose();
     unmountBg();
     root.replaceChildren();
   };

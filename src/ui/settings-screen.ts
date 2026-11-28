@@ -1,6 +1,7 @@
 // Settings page: categories with described controls, per-category reset,
 // a live preview, key rebinding and links to timing calibration.
 
+import { APP_VERSION } from "../app/version.ts";
 import { validateWindows, type JudgementWindows } from "../core/judgement/judgement.ts";
 import { keyLabel } from "../input/keyboard.ts";
 import {
@@ -38,6 +39,7 @@ const SECTIONS: { id: keyof typeof CATEGORIES; title: string }[] = [
   { id: "appearance", title: "Look & feel" },
   { id: "controls", title: "Controls" },
   { id: "music", title: "Music" },
+  { id: "general", title: "General" },
 ];
 
 export function mountSettingsScreen(c: HTMLElement, ctx: SettingsContext): () => void {
@@ -179,7 +181,8 @@ export function mountSettingsScreen(c: HTMLElement, ctx: SettingsContext): () =>
   const bodies: Record<string, (HTMLElement | string)[]> = {
     gameplay: [
       slider("scrollSpeed", "Note speed", "How fast notes fall, in playfield heights per second. Higher speed spreads notes further apart.", 0.1, (v) => v.toFixed(1)),
-      slider("countdownMs", "Countdown", "Lead-in before a song starts (Spotify-synced runs resume without a countdown).", 500, (v) => (v ? `${v / 1000}s` : "Off")),
+      slider("countdownMs", "Countdown", "Lead-in before a song starts.", 500, (v) => (v ? `${v / 1000}s` : "Off")),
+      slider("resumeCountdownMs", "Resume countdown", "Counts down after you un-pause, so you can get your bearings (also for Spotify-synced runs).", 500, (v) => (v ? `${v / 1000}s` : "Off")),
       segmented("practiceRate", "Practice speed", "Playback speed for Practice (standalone charts only; Spotify can't change speed).", PRACTICE_RATES.map((r) => [r, `${r}×`] as [number, string])),
       windowsField,
     ],
@@ -204,7 +207,10 @@ export function mountSettingsScreen(c: HTMLElement, ctx: SettingsContext): () =>
     music: [
       segmented("hoverPreviews", "Hover previews", ctx.hasHoverPreviews ? "Play a short preview clip when hovering a song." : "Hover previews work inside Spotify.", [["off", "Off"], ["paused", "When paused"], ["always", "Always"]]),
       slider("previewVolume", "Preview volume", "Volume of hover previews (separate from Spotify's volume).", 0.05, pct),
-      toggle("showLyricsInGame", "Lyrics while playing", "Show time-synced lyrics (from LRCLIB) beside the playfield in Spotify-synced runs."),
+      toggle("showLyricsInGame", "Lyrics while playing", "Show time-synced lyrics beside the playfield in Spotify-synced runs."),
+    ],
+    general: [
+      toggle("updateCheck", "Check for updates", `Once a day, read the latest version number from the project's GitHub page and show a notice in the sidebar when there is a newer one. Nothing about you is sent. This is version ${APP_VERSION}.`),
     ],
   };
   refreshers.forEach((r) => r());

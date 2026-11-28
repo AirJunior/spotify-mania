@@ -735,3 +735,28 @@
 .smania-pb-delta.is-up { color: #7dffb2; }
 .smania-pb-delta.is-down { color: var(--sm-muted); }
 @media (prefers-reduced-motion: reduce) { .smania-pb-badge { animation: none; } }
+
+/* Music-reactive environment canvas: behind the playfield and HUD, never interactive. */
+.smania-env { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.smania-env[hidden] { display: none; }
+.smania-game > .smania-hud { position: relative; z-index: 1; }
+.smania-preview-field { position: relative; }
+.smania-preview-field > .smania-env { z-index: 0; }
+.smania-preview-field > .smania-preview-stage { position: relative; z-index: 1; }
+.smania-preview-field > .smania-preview-hud { z-index: 1; }
+
+/* Live scoreboard (you vs personal best / ghost), ranked; rows slide when the order changes. */
+.smania-board { position: relative; list-style: none; margin: 14px 0 0; padding: 0; height: calc(var(--rows, 2) * 50px); width: 240px; max-width: 32vw; justify-self: end; }
+.smania-board[hidden] { display: none; }
+.smania-board-row { text-align: left; position: absolute; left: 0; right: 0; top: calc(var(--rank, 0) * 50px); height: 44px; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; column-gap: 8px; padding: 0 12px; border-radius: 10px; background: color-mix(in srgb, var(--sm-surface-2) 78%, transparent); box-shadow: inset 0 0 0 1px var(--sm-line); transition: top 320ms var(--sm-ease, ease); }
+.smania-board-rank { grid-row: 1 / 3; font: 800 14px/1 var(--sm-display); color: var(--sm-muted); }
+.smania-board-name { font: 700 12px/1.2 var(--sm-ui); color: var(--sm-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smania-board-row b { grid-row: 1 / 3; grid-column: 3; font: 800 17px/1 var(--sm-display); font-variant-numeric: tabular-nums; }
+.smania-board-sub { grid-column: 2; font: 600 11px/1.2 var(--sm-ui); color: var(--sm-muted); font-variant-numeric: tabular-nums; }
+.smania-board-row.is-you { background: color-mix(in srgb, var(--sm-accent) 18%, var(--sm-surface-2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sm-accent) 55%, transparent); }
+.smania-board-row.is-you .smania-board-name, .smania-board-row.is-you .smania-board-rank { color: var(--sm-text); }
+.smania-board-row.is-ghost { opacity: 0.8; border: 1px dashed var(--sm-line); }
+@media (prefers-reduced-motion: reduce) { .smania-board-row { transition: none; } }
+/* The scoreboard sits in the score panel, above your score (fixed: lyrics on the other side can't move it). */
+.smania-hud.is-right .smania-board { justify-self: start; margin: 0 0 16px; }
+.smania-game[data-score-side="left"] .smania-hud.is-right .smania-board { justify-self: end; }

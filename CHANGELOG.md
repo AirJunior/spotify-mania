@@ -2,6 +2,68 @@
 
 Changes are tested by the automated suite (`npm run check`) and by driving the real app in the project's test page (headless Edge, placeholder songs, a fake Spotify). Items marked *(not yet confirmed in Spotify)* have not been run in a real Spotify session yet.
 
+## 0.2.0 · 2026-11-28
+
+### Updates
+- `npm run update` gets and installs the latest version in one go (git pull, npm install, build, install into Spicetify, spicetify apply). No reinstall needed, and your data is kept.
+- Update notice: once a day the app reads the latest version number from GitHub and shows **Update available** in the sidebar when there is a newer one (what's new, copy the update command, remind me later, skip this version). Settings → General → Check for updates. The first notice can only appear from the version after this one.
+
+
+### Mouse interactions and context menus
+- One context menu for the whole app: right-click, the Menu key, Shift+F10 or a long press (touch). It opens at the pointer and stays inside the window (and above everything). It has submenus, disabled items with a reason, and destructive actions that ask twice. Keyboard: arrows, Enter, Esc; focus returns to the item. One menu at a time, and it closes on outside clicks, scrolling, resizing or route changes. Text fields keep the browser's own menu.
+- **Songs** (search, albums, artists, playlists, Liked Songs, queue, home lists; the same menu everywhere): Play in Mania, Play difficulty ▸, Listen in Spotify, Add to queue, Remove from queue (Queue page), Save to/Remove from Liked Songs (only when Spotify's library API is there), Open album, Open artist (▸ when several), Open lyrics (song playing now), Charts and personal bests, Copy ▸ (title and artist, Spotify link, share codes).
+- **Albums, artists, playlists, Liked Songs** (tiles, Library, sidebar): Open, Play a random song in Mania, Listen in Spotify, Copy.
+- **Song select**: Play / Practice the chosen chart, Choose difficulty ▸, Listen in Spotify, Add to queue, Stats for this chart, Copy ▸, Delete chart (asks twice; not built-in charts). Library rail: Open, Play a random song, Listen in Spotify, Copy name.
+- **Home cards** (recent plays, fresh charts): Open in song select, Play difficulty ▸, Listen, Add to queue, Copy.
+- **Studio presets**: the card's own actions (Apply, Try, Duplicate, Export, Rename, Overwrite, Delete) with their locks and confirmations, plus favourite. Clicking a card previews it.
+- Song lists: click selects (clear highlight), double-click or Enter plays, ↑ ↓ move; buttons and links inside rows never trigger the row. *(Spotify-specific actions not yet confirmed in Spotify.)*
+
+### Fixes: end of Spotify songs
+- A run could restart from the beginning instead of showing results: when a track finished, Spotify reported "paused at 0:00", the game followed it back to the start and lost track of how far it had got. The game now keeps the furthest point reached, and stopping back at the start after the end of a song counts as the end.
+- Runs no longer lose their last notes, or get discarded as "Track changed", when Spotify moves on a few seconds early (crossfade), or when a positive audio offset puts the final notes just after the music ends. Within the last ~13 s the game finishes the remaining notes on its own clock and then shows results. *(Not yet confirmed in Spotify.)*
+
+### Resume countdown and live scoreboard
+- After un-pausing, a countdown (Settings → Resume countdown, 0–3 s, default 2 s). The song rewinds by the countdown, and for Spotify-synced runs the music does too, so the notes scroll back in while it counts. When it ends you are exactly where you paused, with time to read the next notes. Notes before the pause point stay played, and pausing again mid-countdown returns to the real pause point. *(Spotify path not yet confirmed in Spotify.)*
+- A live scoreboard in the score panel, above your score, like osu!mania or Quaver: your score and accuracy ranked against your personal best (and the ghost you race, live). Rows slide when you overtake. Studio → Effects & HUD → Scoreboard.
+
+### Performance analytics
+- Results: *Analysis* with this run's timing histogram (Perfect window shaded, mean marked), accuracy per section with the weakest part, and accuracy over your attempts on the chart.
+- Song select: *Stats for this chart*: attempts, average accuracy, best combo, play time, an attempts graph, the change since the last attempt and since the oldest kept run, the latest judgement breakdown, timing from recorded runs and the sections of the previous attempt.
+- Sidebar *Achievements* is now **Progress**: totals, play time, recent accuracy against the 10 runs before, best grades, a timing-drift graph (marking audio-offset changes) and the most improved charts, above the achievements.
+- Stored per run from now on: judgement counts, timing mean and spread, audio offset and play time (a few numbers in the existing personal-best history; nothing new to manage). Older runs show "—"; nothing is back-filled.
+- "Early" or "late" (and the offset suggestion on results) only when the lean exceeds twice the standard error and 3 ms. *(Not yet confirmed in Spotify.)*
+
+### Ghost rival
+- Every real run is recorded as its judgements: the note in the original chart, the judgement and the timing. Per chart version, the best and the last 4 runs are kept.
+- Race the best recorded run, the previous attempt or any kept run (song select). Ghost marks scroll with the notes, or a ring shows at the receptor. The live score gap and both combos appear under your score, with a short note when the lead changes.
+- Results compare score, accuracy, combo and judgements, list lead changes, and show the biggest lead and gap.
+- A replayed ghost reproduces the original run exactly (tested). Chart time keeps it independent of offsets, and lane mods line up. No ghosts exist for runs before this version, and labels never call a ghost the personal best unless it is that run. Studio → Effects & HUD: ghost source, marks, opacity, comparison. *(Not yet confirmed in Spotify.)*
+
+### Achievements and cosmetic unlocks
+- 23 local achievements (milestones, skill, charts, variety) with transparent progress, on a new **Achievements** page in the sidebar. They are computed from real runs, each counted once, and filled in from existing personal bests on first start.
+- Rewards unlock existing cosmetics: the Diamonds and Neon skins, the Spectrum, Horizon and Aurora environments, and the Sunset Synth, Arcade Rainbow and Showtime presets. Cosmetics in use when progression starts stay unlocked. Locked items show their requirement in the Studio (presets can still be tried). *Unlock all cosmetics* skips progression.
+- Unlock notices appear on the results screen and between marathon songs, never during gameplay. *(Not yet confirmed in Spotify.)*
+
+### Music-reactive gameplay environment
+- A canvas behind the playfield reacting to the music, in four styles: **Glow** (light swelling with the bass), **Spectrum** (bars across both sides, from the playfield to the screen edges), **Horizon** (a floor grid moving with the beat) and **Aurora** (slow bands following loudness). Also a soft sweep at phrase or section changes, motes on strong attacks, album-art colours and a fade-out at the end of the song.
+- Real signals only, labelled by kind: live audio for audio-file charts (a spectrogram from your decoded file; playback untouched); Spotify's analysis for Spotify songs (no spectrum, the audio stream is never read); otherwise the chart's beat grid.
+- Studio → **Environment**: style (live thumbnails of every style, drawn by the game renderer), intensity, background/bass/rhythm reaction, particles, show over lanes, performance preset, reduced motion. The Studio gameplay preview uses the same renderer (driven by the demo chart's beat grid).
+- Notes stay readable: lanes are masked, the HUD is above it, 24–60 fps at 35–100 % resolution, and the resolution drops automatically if drawing is slow. *(Not yet confirmed in Spotify; the live-audio path is unit-tested but has not been run on a real audio file in the app.)*
+
+### Mods, marathon, share codes, word-timed lyrics
+- **Mods**: Mirror, Random, Hidden, Sudden, Sudden Death, Perfect (song select → Mods, or F1; remembered). Shown in the HUD and results. Lane and visual mods count toward personal bests; failed runs don't.
+- **Playlist marathon**: a playlist, album or Local charts played as one run, at a chosen difficulty, 5/10/20 songs or the whole list, in order or shuffled. Missing charts are generated while the previous song plays; the combo carries over as a chain; an interlude between songs and a summary at the end. *(Not yet confirmed in Spotify.)*
+- **Share codes** for charts generated from Spotify songs (`SM1-…`): copy from song select or results; *Enter code* rebuilds the chart and says whether it is identical to the shared one. Looking up the song's title for a code you haven't seen before uses Spotify's Web API through Spicetify *(not yet confirmed in Spotify)*.
+- **Lyrics**: new first source, [AMLL TTML DB](https://github.com/amll-dev/amll-ttml-db) (CC0): community word-timed lyrics, by exact Spotify track id, for every lyrics view (Lyrics page and in game). Settings that used the old default order switch to the new one. *(Requests from inside Spotify not yet confirmed.)*
+
+### Chart generator v4
+- **Difficulty potential**: every section is measured for playable material (attacks, sounded subdivisions, syncopation, accents, melody, percussion; not loudness). Density follows it, so low-potential songs stay easy and rich ones reach a higher ceiling; each difficulty uses a share of the song's actual attacks, so harder difficulties always have something more to add.
+- **Patterns**: new split, anchor and jumpstream families; choice depends on the section's character, potential and style; syncopated bursts get real patterns instead of a plain walk; repeated motifs vary (mirrored in the second half of a phrase); chord shapes don't repeat back to back.
+- **Styles**: Balanced, Rhythm, Melodic, Technical, Flow (next to *Generate* in song select; remembered).
+- **Quality evaluation** stored in each chart (alignment, variety, repetition, balance, density, section contrast…); three seeded candidates per difficulty, best kept. **Variations**: *Regenerate* makes the next reproducible variation.
+- Fixes: a gap filler that placed notes where nothing sounds; lane balancing could not fix inner/outer imbalance; Expert same-lane repeats raised from 150 to 180 ms.
+- Measured on 16 synthetic songs (`node scripts/bench-generator.ts --baseline <old checkout>`), before → after: hardest Expert ★2.61 → ★3.12; Expert on high-potential songs ★2.26 → ★2.43, low-potential songs unchanged (★0.96 → ★0.95); lane imbalance on Expert 1.58 → 1.29; fast Expert jacks 54 → 25; alignment with the music unchanged (0.89). Not playtested by people yet.
+
 ## 2026-11-27
 
 ### Song selection and Local charts

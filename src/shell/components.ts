@@ -6,6 +6,10 @@ import type { CatEntity, CatTrack } from "../integration/spicetify/catalog.ts";
 import type { PreviewPlayer } from "../preview/preview-player.ts";
 import { el } from "../ui/dom.ts";
 import type { Router } from "./router.ts";
+import type { ChartRecord } from "../charts/chart-library.ts";
+import { bindContextMenu } from "../ui/context-menu.ts";
+import { collectionMenu, songMenu } from "./menus.ts";
+import { controls } from "../integration/spicetify/controls.ts";
 
 export interface ShellCtx {
   router: Router;
@@ -17,6 +21,10 @@ export interface ShellCtx {
   enqueue(uri: string): void;
   /** Number of local charts for a track. */
   chartCount(uri: string): number;
+  /** The local charts of a track (for menus). */
+  chartsFor(uri: string): ChartRecord[];
+  /** The track Spotify is playing now. */
+  nowPlayingUri(): string | null;
   preview: PreviewPlayer | null;
   toast(msg: string, error?: boolean): void;
 }
@@ -66,9 +74,38 @@ export function button(text: string, cls: string, onClick: () => void, title = "
 }
 
 /** A song listing. Row click selects; Play opens the gameplay flow for this list. */
-export function trackList(ctx: ShellCtx, tracks: CatTrack[], o: { listName: string; contextUri?: string; numbered?: boolean; showAlbum?: boolean }): HTMLElement {
+export function trackList(ctx: ShellCtx, tracks: CatTrack[], o: { listName: string; contextUri?: string; numbered?: boolean; showAlbum?: boolean; queue?: boolean }): HTMLElement {
   if (!tracks.length) return status("No songs here.");
   const list = el("div", { className: "sm-tracks", role: "list" });
+  // Right-click (or Menu key / long press) on any row: the song menu.
+  bindContextMenu(
+    list,
+    async (row) => {
+      const t = tracks[Number(row.dataset["i"])];
+      if (!t) return null;
+      select(row);
+      const items = await songMenu(ctx, t, { listName: o.listName, tracks, contextUri: o.contextUri });
+      if (o.queue) items.splice(items.findIndex((x) => x !== "-" && x.label === "Add to queue") + 1, 0, { label: "Remove from queue", icon: "−", action: () => controls.removeFromQueue(t.uri).then(() => (row.remove(), ctx.toast("Removed from queue"))) });
+      return items;
+    },
+    ".sm-track",
+  );
+  // Click selects a row (double-click or Enter plays it); ↑ ↓ move between rows.
+  const select = (row: HTMLElement) => {
+    list.querySelector(".sm-track.is-selected")?.classList.remove("is-selected");
+    row.classList.add("is-selected");
+    row.setAttribute("aria-selected", "true");
+  };
+  list.addEventListener("click", (e) => {
+    const row = (e.target as Element).closest<HTMLElement>(".sm-track");
+    if (row && !(e.target as Element).closest("button, a, input")) (select(row), row.focus({ preventScroll: true }));
+  });
+  list.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const row = (e.target as Element).closest<HTMLElement>(".sm-track");
+    const next = (e.key === "ArrowDown" ? row?.nextElementSibling : row?.previousElementSibling) as HTMLElement | null;
+    if (next?.classList.contains("sm-track")) (e.preventDefault(), select(next), next.focus());
+  });
   const row = (t: CatTrack, i: number): HTMLElement => {
     const charts = ctx.chartCount(t.uri);
     const play = button("Play", "sm-row-play", () => ctx.playInMania(o.listName, tracks, t.uri, o.contextUri), "Play this song in Spotify Mania");
@@ -89,7 +126,7 @@ export function trackList(ctx: ShellCtx, tracks: CatTrack[], o: { listName: stri
     }
     const row = el(
       "div",
-      { className: `sm-track${t.playable ? "" : " is-unplayable"}`, role: "listitem", tabindex: "0", "data-uri": t.uri },
+      { className: `sm-track${t.playable ? "" : " is-unplayable"}`, role: "listitem", tabindex: "0", "data-uri": t.uri, "data-i": String(i), title: t.playable ? "Double-click to play · right-click for more" : "" },
       o.numbered ? el("span", { className: "sm-track-n" }, String(i + 1)) : art(t.artUrl, "sm-track-art", t.title),
       el("span", { className: "sm-track-main" }, el("span", { className: "sm-track-title" }, t.title, el("span", { className: "smania-eq", "aria-label": "Previewing" }, el("i"), el("i"), el("i"))), el("span", { className: "sm-track-sub" }, artistLink)),
       o.showAlbum === false ? el("span") : el("span", { className: "sm-track-album" }, albumLink),
@@ -145,14 +182,23 @@ export function entityStrip(ctx: ShellCtx, title: string, items: CatEntity[]): H
     "section",
     { className: "sm-strip" },
     el("h2", { className: "smania-kicker" }, title),
-    el(
+    bindStrip(
+      ctx,
+      items,
+      el(
       "div",
       { className: "sm-strip-row" },
-      ...items.slice(0, 12).map((e) => {
-        const b = el("button", { type: "button", className: `sm-tile is-${e.kind}` }, art(e.artUrl, "sm-tile-art", e.name), el("span", { className: "sm-tile-name" }, e.name), el("span", { className: "sm-tile-sub" }, e.sub));
+      ...items.slice(0, 12).map((e, i) => {
+        const b = el("button", { type: "button", className: `sm-tile is-${e.kind}`, "data-i": String(i) }, art(e.artUrl, "sm-tile-art", e.name), el("span", { className: "sm-tile-name" }, e.name), el("span", { className: "sm-tile-sub" }, e.sub));
         b.addEventListener("click", () => ctx.router.go({ v: e.kind, uri: e.uri } as Parameters<Router["go"]>[0]));
         return b;
       }),
+      ),
     ),
   );
+}
+
+function bindStrip(ctx: ShellCtx, items: CatEntity[], row: HTMLElement): HTMLElement {
+  bindContextMenu(row, (tile) => (items[Number(tile.dataset["i"])] ? collectionMenu(ctx, items[Number(tile.dataset["i"])]!) : null), ".sm-tile");
+  return row;
 }

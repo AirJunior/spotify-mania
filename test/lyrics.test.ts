@@ -19,7 +19,7 @@ describe("lyrics providers", () => {
   it("Spotify first: exact track, line-synced, no network call to LRCLIB", async () => {
     const calls: string[] = [];
     const cosmos = { get: async (u: string) => (calls.push(u), { lyrics: { syncType: "LINE_SYNCED", lines: [{ startTimeMs: "1000", words: "Hello" }, { startTimeMs: "3000", words: "♪" }] } }) };
-    const l = await fetchLyrics({ title: "A", artist: "B", uri: URI }, (async () => { throw new Error("should not be called"); }) as unknown as typeof fetch, { cosmos });
+    const l = await fetchLyrics({ title: "A", artist: "B", uri: URI }, (async () => { throw new Error("should not be called"); }) as unknown as typeof fetch, { cosmos, order: ["spotify", "lrclib"] });
     assert.equal(l?.provider, "Spotify");
     assert.equal(l?.sync, "line");
     assert.equal(l?.synced?.[0]?.t, 1000);

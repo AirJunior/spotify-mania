@@ -195,7 +195,7 @@ describe("game state machine", () => {
     assert.deepEqual(phases, ["countdown", "playing", "finished"]);
     assert.equal(g.session.score.counts.perfect, 3);
   });
-  it("pause freezes song time; resume counts down before continuing", () => {
+  it("pause freezes song time; resume rewinds by the countdown and continues from the pause point", () => {
     const g = new Game(chart(notes, 2000), { countdownMs: 1000 });
     g.start(0);
     g.tick(1100); // playing, t=100
@@ -204,7 +204,7 @@ describe("game state machine", () => {
     g.resume(5000);
     assert.equal(g.phase, "countdown");
     g.tick(5500);
-    assert.equal(g.songTime(5500), 200);
+    assert.equal(g.songTime(5500), -300, "notes scroll back in during the countdown");
     g.tick(6000);
     assert.equal(g.phase, "playing");
     assert.equal(g.songTime(6100), 300);

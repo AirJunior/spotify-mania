@@ -19,6 +19,9 @@ type P = {
 const player = (): P => ((globalThis as { Spicetify?: { Player?: P } }).Spicetify?.Player ?? {});
 const sp = () => (globalThis as { Spicetify?: { addToQueue?: (items: { uri: string }[]) => Promise<void>; removeFromQueue?: (items: { uri: string }[]) => Promise<void> } }).Spicetify;
 
+type LibApi = { contains?: (...uris: string[]) => Promise<unknown>; add?: (o: { uris: string[] }) => Promise<void>; remove?: (o: { uris: string[] }) => Promise<void> };
+const libraryApi = (): LibApi | undefined => (globalThis as { Spicetify?: { Platform?: { LibraryAPI?: LibApi } } }).Spicetify?.Platform?.LibraryAPI;
+
 /** Spotify context URI of the user's Liked Songs (needs the logged-in username). */
 export function likedContextUri(): string | undefined {
   const user = (globalThis as { Spicetify?: { Platform?: { username?: string } } }).Spicetify?.Platform?.username;
@@ -49,6 +52,23 @@ export const controls = {
     const f = sp()?.addToQueue;
     if (typeof f !== "function") throw new Error("Queue isn't available.");
     await f([{ uri }]);
+  },
+  /** Is it in Liked Songs? Null when Spotify's library API isn't available (the option is then hidden). */
+  isSaved: async (uri: string): Promise<boolean | null> => {
+    const api = libraryApi();
+    if (!api?.contains || !api.add || !api.remove) return null;
+    try {
+      const r = await api.contains(uri);
+      return Array.isArray(r) ? !!r[0] : !!r;
+    } catch {
+      return null;
+    }
+  },
+  setSaved: async (uri: string, saved: boolean): Promise<void> => {
+    const api = libraryApi();
+    const f = saved ? api?.add : api?.remove;
+    if (typeof f !== "function") throw new Error("Liked Songs can't be changed here.");
+    await f.call(api, { uris: [uri] });
   },
   removeFromQueue: async (uri: string) => {
     const f = sp()?.removeFromQueue;

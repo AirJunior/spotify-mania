@@ -183,7 +183,7 @@ export function mountLyricsPage(host: HTMLElement, ctx: ShellCtx, playback: Play
     state.hidden = false;
     if (st === "loading") state.replaceChildren(el("div", { className: "sm-ly-skeleton", "aria-label": "Loading lyrics" }, el("i"), el("i"), el("i"), el("i")));
     else if (st === "idle") msg("Nothing is playing", "Play a song and its lyrics appear here.");
-    else if (st === "none") msg("No lyrics for this song", `Checked ${getSettings().lyricsProviders.map((p) => (p === "spotify" ? "Spotify" : "LRCLIB")).join(" and ") || "no sources (all turned off in Customize)"}.`, true);
+    else if (st === "none") msg("No lyrics for this song", `Checked ${getSettings().lyricsProviders.map((p) => (p === "spotify" ? "Spotify" : p === "amll" ? "AMLL TTML DB" : "LRCLIB")).join(", ") || "no sources (all turned off in Customize)"}.`, true);
     else if (st === "instrumental") msg("Instrumental", "Nothing to sing along to. Enjoy the music.");
     else if (st === "error") msg("Couldn't load lyrics", "The lyrics sources didn't respond.", true);
     else state.hidden = st === "synced" || st === "unsynced";

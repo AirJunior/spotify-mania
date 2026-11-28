@@ -81,7 +81,7 @@ export function mountCharts(ctx: AppContext, c: HTMLElement): () => void {
       const artist = dash > 0 ? base.slice(0, dash).trim() : "Unknown artist";
       const title = dash > 0 ? base.slice(dash + 3).trim() : base.trim() || "Untitled";
       const trackId = `file:${hashString(`${file.name}|${file.size}`)}`;
-      const set = generateChartSet(a, { trackId, title, artist, source: "audio-file", audio: { name: file.name, size: file.size, durationMs: Math.round(pcm.durationMs) } });
+      const set = generateChartSet(a, { trackId, title, artist, source: "audio-file", audio: { name: file.name, size: file.size, durationMs: Math.round(pcm.durationMs) } }, { style: ctx.settings.chartStyle });
       await ctx.chartLib.save(set);
       ctx.sessionAudio.set(trackId, file);
       report(`Generated ${set.length} charts for “${title}”.`, [
@@ -142,7 +142,7 @@ export function mountCharts(ctx: AppContext, c: HTMLElement): () => void {
             continue;
           }
           const album = g.records[0]?.chart.meta.album;
-          await ctx.chartLib.save(generateChartSet(a, { trackId: g.trackId, title: g.title, artist: g.artist, ...(album ? { album } : {}), source: "spotify-analysis" }));
+          await ctx.chartLib.save(generateChartSet(a, { trackId: g.trackId, title: g.title, artist: g.artist, ...(album ? { album } : {}), source: "spotify-analysis" }, { style: ctx.settings.chartStyle }));
           done++;
         } catch (e) {
           failed.push(`${g.title}: ${e instanceof Error ? e.message : String(e)}`);
@@ -270,7 +270,7 @@ export function mountCharts(ctx: AppContext, c: HTMLElement): () => void {
       void render();
     });
     tools.replaceChildren(
-      upd ? el("div", { className: "smania-charts-updrow" }, upd, el("span", { className: "smania-po-note" }, "Melody-following lanes, repeated choruses charted the same, longer holds.")) : "",
+      upd ? el("div", { className: "smania-charts-updrow" }, upd, el("span", { className: "smania-po-note" }, "Density from each song's musical potential, more pattern types, styles, repeated choruses charted the same.")) : "",
       el("label", { className: "smania-charts-selall" }, selAll, selRecs.length ? `${selRecs.length} selected` : "Select shown"),
       delSel ?? "",
       clearSel ?? "",

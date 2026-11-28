@@ -6,7 +6,7 @@
 import { LANE_COUNT, type Lane } from "../core/chart/chart.ts";
 import type { Game } from "../core/gameplay/game.ts";
 import { NoteState, type NotePart } from "../core/gameplay/session.ts";
-import type { Judgement } from "../core/judgement/judgement.ts";
+import { JUDGEMENTS, type Judgement } from "../core/judgement/judgement.ts";
 import type { EffectsLevel } from "../settings/settings.ts";
 import { DEFAULT_SKIN, getSkin, type NoteGeom, type Skin } from "./skins/index.ts";
 import { GREY, easeOut, hexAlpha } from "./skins/skin.ts";
@@ -61,6 +61,8 @@ export interface PlayfieldConfig {
   comboX: number;
   /** Pulse the judgement line on the chart's beat (when BPM is known). */
   beatPulse: boolean;
+  /** Hidden / Sudden mods: mask notes near the line or near the top. */
+  fade?: "hidden" | "sudden" | null;
 }
 
 /** Symmetric two-tone palette: outer lanes amber, inner lanes magenta. */
@@ -117,6 +119,20 @@ const MAX_HEADS = 256;
 export const SIDE_TEXT_GAP = 110;
 /** Extra canvas width on each side so side-placed text fits. */
 export const SIDE_TEXT_ROOM = 230;
+
+/** A ghost run prepared for drawing: one entry per judged object, in time order. */
+export interface GhostMarks {
+  /** When the ghost judged it (chart ms, same clock as the notes). */
+  times: Float64Array;
+  /** Target time of the note part (where a miss is marked). */
+  targets: Float64Array;
+  /** Lane as played now (lane mods applied). */
+  lanes: Uint8Array;
+  /** Index into JUDGEMENTS. */
+  judgements: Uint8Array;
+  style: "marks" | "receptor" | "none";
+  opacity: number;
+}
 
 export class PlayfieldRenderer {
   config: PlayfieldConfig;
@@ -232,6 +248,33 @@ export class PlayfieldRenderer {
 
   setResizeHandler(fn: (() => void) | null): void {
     this.onResize = fn;
+  }
+
+  /** A resume countdown run by the caller (Spotify-synced runs stay paused until it ends). */
+  private resumeAt = 0;
+  setResumeCountdown(untilPerf: number | null): void {
+    this.resumeAt = untilPerf ?? 0;
+  }
+
+  private fadeCanvas: HTMLCanvasElement | null = null;
+  /** Offscreen note layer for Hidden / Sudden, sized like the main canvas. */
+  private fadeLayer(): CanvasRenderingContext2D | null {
+    const cv = (this.fadeCanvas ??= document.createElement("canvas"));
+    if (cv.width !== this.canvas.width || cv.height !== this.canvas.height) {
+      cv.width = this.canvas.width;
+      cv.height = this.canvas.height;
+    }
+    return cv.getContext("2d");
+  }
+
+  private ghost: GhostMarks | null = null;
+  private ghostCursor = 0;
+  private ghostLastT = -Infinity;
+  /** The recorded run to draw beside the live one (null = none). Data is prepared by the caller (played lanes, chart times). */
+  setGhost(g: GhostMarks | null): void {
+    this.ghost = g;
+    this.ghostCursor = 0;
+    this.ghostLastT = -Infinity;
   }
 
   setConfig(patch: Partial<PlayfieldConfig>): void {
@@ -442,7 +485,9 @@ export class PlayfieldRenderer {
   }
 
   draw(game: Game, perf: number): void {
-    const { ctx, x, y, w, h, laneW, judgeY, noteH, pad, config: c } = this;
+    const { x, y, w, h, laneW, judgeY, noteH, pad, config: c } = this;
+    const main = this.ctx;
+    let ctx = main;
     const s = game.session;
     const t = game.songTime(perf) + c.visualOffsetMs;
     const dt = this.lastDrawAt < 0 ? 16 : Math.min(50, Math.max(0, perf - this.lastDrawAt));
@@ -512,6 +557,13 @@ export class PlayfieldRenderer {
     const sk = this.skin;
     const bodyW = Math.max(3, Math.round(nw * sk.hold.width));
     let heads = 0;
+    // Hidden / Sudden: notes go to a layer that is masked, then composited (through the clip above).
+    const layer = c.fade ? this.fadeLayer() : null;
+    if (layer) {
+      ctx = layer;
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.clearRect(0, 0, this.cssW, this.cssH);
+    }
     for (let lane = 0; lane < LANE_COUNT; lane++) {
       const list = s.laneNotes[lane]!;
       const cx = x + lane * this.stride + laneW / 2;
@@ -576,6 +628,51 @@ export class PlayfieldRenderer {
         }
       }
     }
+    // Ghost: where the recorded run pressed (thin bars in its judgement colour, scrolling with the notes),
+    // or a ring at the receptor when it hit. Under the note heads, so notes always win.
+    const gh = this.ghost;
+    if (gh && gh.style !== "none" && gh.times.length) {
+      if (t < this.ghostLastT) this.ghostCursor = 0;
+      this.ghostLastT = t;
+      const from = t - (gh.style === "receptor" ? 260 : behindMs);
+      while (this.ghostCursor < gh.times.length && gh.times[this.ghostCursor]! < from) this.ghostCursor++;
+      for (let k = this.ghostCursor; k < gh.times.length; k++) {
+        const at = gh.times[k]!;
+        if (at - t > aheadMs) break;
+        const lane = gh.lanes[k]!;
+        const cx = x + lane * this.stride + laneW / 2;
+        const col = c.judgementColors[JUDGEMENTS[gh.judgements[k]!]!];
+        const miss = gh.judgements[k] === 3;
+        if (gh.style === "marks") {
+          const y = judgeY - ((miss ? gh.targets[k]! : at) - t) * pxPerMs;
+          ctx.globalAlpha = gh.opacity * (miss ? 0.8 : 0.9);
+          ctx.fillStyle = col;
+          if (miss) {
+            // A small cross where the missed note was.
+            const r = Math.max(3, nw * 0.07);
+            ctx.save();
+            ctx.translate(cx, y);
+            ctx.rotate(Math.PI / 4);
+            ctx.fillRect(-r * 2, -1, r * 4, 2);
+            ctx.fillRect(-1, -r * 2, 2, r * 4);
+            ctx.restore();
+          } else {
+            const bw = nw * 0.72;
+            ctx.fillRect(cx - bw / 2, y - 1.5, bw, 3);
+          }
+        } else if (at <= t) {
+          const age = (t - at) / 260;
+          ctx.globalAlpha = gh.opacity * (1 - age);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(cx, judgeY, nw * (0.22 + 0.18 * age), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // Chord links (between neighbouring notes of a chord), under the heads.
     if (sk.chord && fx !== "off") {
       for (let a = 0; a < heads; a++) {
@@ -597,6 +694,20 @@ export class PlayfieldRenderer {
       ctx.drawImage(dropped ? this.greySprites[lane]! : this.noteSprites[lane]!, this.headX[k]! - nw / 2 - sp, this.headY[k]! - noteH / 2 - sp, spriteW, spriteH);
     }
     ctx.globalAlpha = 1;
+    if (layer) {
+      const span = judgeY - y;
+      const [a, b] = c.fade === "hidden" ? [judgeY - span * 0.62, judgeY - span * 0.42] : [y + span * 0.4, y + span * 0.22];
+      const g = layer.createLinearGradient(0, a, 0, b);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(0,0,0,1)");
+      layer.globalCompositeOperation = "destination-out";
+      layer.fillStyle = g;
+      if (c.fade === "hidden") layer.fillRect(x - 4, a, w + 8, y + h - a + 4);
+      else layer.fillRect(x - 4, y - 4, w + 8, a - y + 4);
+      layer.globalCompositeOperation = "source-over";
+      ctx = main;
+      ctx.drawImage(layer.canvas, 0, 0, this.cssW, this.cssH);
+    }
 
     // Judgement line (pulses gently on the chart's beat).
     const pulse = c.beatPulse && fx === "full" && !this.reduced && game.phase === "playing" ? this.beatPulse(t) : 0;
@@ -749,6 +860,7 @@ export class PlayfieldRenderer {
     this.drawCombo(game, perf);
     this.drawJudgement(perf);
     if (game.phase === "countdown") this.drawCountdown(game.countdownRemaining(perf));
+    else if (game.phase === "playing" && this.resumeAt > perf) this.drawCountdown(this.resumeAt - perf);
     else if (game.phase === "paused") {
       ctx.fillStyle = "rgba(5,6,9,0.6)";
       ctx.fillRect(x, y, w, h);
