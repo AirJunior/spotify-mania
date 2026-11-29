@@ -47,6 +47,9 @@
 - 🖱️ **Better Spotify UI**: multi-select, play next, add to playlist, rename and duplicate playlists, drag to reorder your queue and playlists\*, all switchable in Settings → Interface
 - 🎚️ **Precise sliders**: scroll, Shift-drag or double-click to type a value
 
+### Coming next (in main, not yet released)
+- 🎨 **Skin Studio**: 12 skin presets and your own skins (note and receptor shapes, fills, glow, images, hit effects, colours), **hit sounds** (built-in or your own), a playable preview, import/export
+
 ### New in 0.2.0
 
 <!-- Demo video: drop docs/assets/media/demo.mp4 here (or paste a GitHub video link on its own line) and remove this comment. -->

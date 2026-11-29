@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { APP_VERSION, compareVersions } from "../src/app/version.ts";
-import { checkForUpdate, skipVersion, VERSION_URL } from "../src/integration/update-check.ts";
+import { checkForUpdate, nextPatch, skipVersion, VERSION_URL } from "../src/integration/update-check.ts";
 
 const memStore = () => {
   const m = new Map<string, string>();
@@ -38,6 +38,17 @@ describe("update check", () => {
     assert.equal(await checkForUpdate({ fetchFn: s.fn, now: 6000, store, current: "0.2.0" }), null);
     const s2 = server("0.4.0");
     assert.equal(await checkForUpdate({ fetchFn: s2.fn, now: 1000 + 25 * 3600_000, store, current: "0.2.0" }), "0.4.0", "a later version shows again");
+  });
+
+  it("Check now refetches within the day and ignores a skipped version; preview uses the next patch", async () => {
+    const store = memStore();
+    const s = server("0.3.0");
+    await checkForUpdate({ fetchFn: s.fn, now: 1000, store, current: "0.2.0" });
+    skipVersion("0.3.0", store);
+    assert.equal(await checkForUpdate({ fetchFn: s.fn, now: 2000, store, current: "0.2.0", force: true }), "0.3.0");
+    assert.equal(s.calls.length, 2);
+    assert.equal(nextPatch("0.3.0"), "0.3.1");
+    assert.equal(nextPatch("1.2"), "1.2.1");
   });
 
   it("same or older version, bad data or offline: nothing to show, no error", async () => {

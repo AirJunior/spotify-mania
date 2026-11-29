@@ -2,6 +2,7 @@
 // and the renderer. One place, so the game, the studio preview and
 // calibration look the same.
 
+import { getSkinDef, isSkinDefId } from "../skins/store.ts";
 import { applyLookCss, fontStack, getLook, resolvedHex } from "../customize/look.ts";
 import { DEFAULT_PLAYFIELD, type PlayfieldConfig } from "../render/playfield.ts";
 import { keyLabel } from "../input/keyboard.ts";
@@ -28,6 +29,7 @@ export function applyAppearance(root: HTMLElement, s: Settings): void {
 /** Renderer configuration for these settings and the current look. */
 export function playfieldConfig(s: Settings): PlayfieldConfig {
   const look = getLook();
+  const def = isSkinDefId(s.noteSkin) ? getSkinDef(s.noteSkin) : null;
   const c = resolvedHex(look, "gameplay");
   const type = look.screens.gameplay && !look.screens.gameplay.inherit ? { ...look.global.type, ...look.screens.gameplay.type } : look.global.type;
   const rgb = (h: string) => h.slice(0, 7);
@@ -46,6 +48,7 @@ export function playfieldConfig(s: Settings): PlayfieldConfig {
     laneOpacity: s.laneOpacity,
     holdStyle: s.holdStyle,
     skin: s.noteSkin,
+    skinDef: def,
     glow: s.glow,
     hitEffects: s.hitEffects,
     particles: s.particles,
@@ -57,9 +60,9 @@ export function playfieldConfig(s: Settings): PlayfieldConfig {
     judgementX: s.judgementX,
     comboX: s.comboX,
     beatPulse: s.beatPulse,
-    laneColors: [c.lane1, c.lane2, c.lane3, c.lane4].map(rgb),
+    laneColors: def?.colors.mode === "custom" ? def.colors.lanes.slice() : [c.lane1, c.lane2, c.lane3, c.lane4].map(rgb),
     accent: rgb(c.accent),
-    judgementColors: { perfect: rgb(c.perfect), great: rgb(c.great), good: rgb(c.good), miss: rgb(c.miss) },
+    judgementColors: def?.colors.judge ? { ...def.colors.judge } : { perfect: rgb(c.perfect), great: rgb(c.great), good: rgb(c.good), miss: rgb(c.miss) },
     judgeLineColor: c.judgeLine,
     fontPlay: fontStack(type.play),
     playWeight: type.playWeight,

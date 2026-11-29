@@ -4,7 +4,7 @@
 
 import type { ChartLibrary, ChartRecord } from "../charts/chart-library.ts";
 import { bindContextMenu, closeContextMenu, copy, openContextMenu, setMenusEnabled } from "../ui/context-menu.ts";
-import { checkForUpdate, skipVersion } from "../integration/update-check.ts";
+import { UPDATE_NOTICE_EVENT, checkForUpdate, skipVersion, type UpdateNoticeDetail } from "../integration/update-check.ts";
 import { CHANGELOG_URL, REPO_URL } from "../app/version.ts";
 import { getSettings } from "../settings/settings.ts";
 import { collectionMenu } from "./menus.ts";
@@ -83,6 +83,18 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
   // Update notice (sidebar; the sidebar is hidden during gameplay, so it never interrupts a run).
   const updateBtn = el("button", { type: "button", className: "sm-update", hidden: true, title: "A newer version of Spotify Mania is available" });
   let updateVersion = "";
+  let updatePreview = false;
+  const showUpdate = (v: string, preview = false) => {
+    updateVersion = v;
+    updatePreview = preview;
+    updateBtn.replaceChildren(el("span", { className: "sm-update-dot", "aria-hidden": "true" }), el("span", null, preview ? "Update available (preview)" : "Update available"), el("b", null, `v${v}`));
+    updateBtn.hidden = false;
+  };
+  const onUpdateNotice = (e: Event) => {
+    const d = (e as CustomEvent<UpdateNoticeDetail>).detail;
+    if (d?.version) showUpdate(d.version, !!d.preview);
+  };
+  window.addEventListener(UPDATE_NOTICE_EVENT, onUpdateNotice);
   updateBtn.addEventListener("click", () => {
     const r = updateBtn.getBoundingClientRect();
     openContextMenu(r.right + 6, r.top, [
@@ -91,16 +103,11 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
       { label: "How to update", icon: "?", action: () => window.open(`${REPO_URL}#updating`, "_blank", "noopener") },
       "-",
       { label: "Remind me later", icon: "◷", action: () => (updateBtn.hidden = true) },
-      { label: `Skip ${updateVersion}`, icon: "✕", action: () => ((updateBtn.hidden = true), skipVersion(updateVersion)) },
+      { label: `Skip ${updateVersion}`, icon: "✕", action: () => ((updateBtn.hidden = true), updatePreview || skipVersion(updateVersion)) },
     ]);
   });
   if (getSettings().updateCheck) {
-    void checkForUpdate().then((v) => {
-      if (!v) return;
-      updateVersion = v;
-      updateBtn.replaceChildren(el("span", { className: "sm-update-dot", "aria-hidden": "true" }), el("span", null, "Update available"), el("b", null, `v${v}`));
-      updateBtn.hidden = false;
-    });
+    void checkForUpdate().then((v) => v && showUpdate(v));
   }
   const spotifySettings = el("button", { type: "button", className: "sm-nav-item is-quiet" }, "Spotify settings");
   spotifySettings.addEventListener("click", () => d.history?.push?.("/preferences"));
@@ -364,6 +371,7 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
   }, 500);
 
   return () => {
+    window.removeEventListener(UPDATE_NOTICE_EVENT, onUpdateNotice);
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("mouseup", onMouse);
     clearInterval(pendingTimer);

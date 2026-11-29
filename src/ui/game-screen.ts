@@ -3,6 +3,8 @@
 // Two clock modes: simulated (standalone/test charts) or synced to an external
 // player through the PlaybackSource interface (Spotify).
 
+import { createHitSounds } from "../audio/hitsounds.ts";
+import { getSkinDef, isSkinDefId } from "../skins/store.ts";
 import type { Chart } from "../core/chart/chart.ts";
 import { Game, type GamePhase } from "../core/gameplay/game.ts";
 import type { Judgement } from "../core/judgement/judgement.ts";
@@ -280,6 +282,9 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   // Gameplay background (only when the gameplay screen has its own in the look).
   const unmountBg = mountBackground(root.firstElementChild as HTMLElement, "gameplay", true);
   const renderer = new PlayfieldRenderer(stage, playfieldConfig(settings));
+  // Skin hit sounds (Studio → Skin → Sounds): our own Web Audio, separate from Spotify's player.
+  const hitSounds = createHitSounds();
+  hitSounds.set(isSkinDefId(settings.noteSkin) ? (getSkinDef(settings.noteSkin)?.sound ?? null) : null);
   const runtimeMods = sel.mods.some((m) => ["hyper", "fade", "stealth", "sudden", "flash", "chaos", "switcheroo"].includes(m.id));
   const runtime = runtimeMods ? makeRuntime(played, sel, transformed.markers, { reducedMotion: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches }) : null;
   // Flash needs a beat grid even when the judgement-line pulse is off.
@@ -353,8 +358,12 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       if (orig >= 0) recording.push({ note: orig, part, j, delta });
       renderer.onJudgement(lane, j, part, delta, performance.now());
       hudDirty = true;
+      if (j === "miss") hitSounds.miss();
+      else if (part === "tail") hitSounds.holdEnd(lane);
+      else hitSounds.hit(lane);
       if (DEFAULT_RULES.breaksCombo[j]) chain = 0;
       else if (++chain > bestChain) bestChain = chain;
+      hitSounds.combo(game.session.score.combo);
       if (!failed && failsOn(sel, j)) {
         // No Fail: note where the run would have ended, and keep going.
         if (noFail(sel)) wouldFailAt ??= Math.max(0, game.songTime(performance.now()));
@@ -920,6 +929,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     loop.stop();
     input.detach();
     renderer.dispose();
+    hitSounds.dispose();
     stopSignal();
     env.dispose();
     unmountBg();

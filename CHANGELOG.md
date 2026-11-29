@@ -2,6 +2,23 @@
 
 Changes are tested by the automated suite (`npm run check`) and by driving the real app in the project's test page (headless Edge, placeholder songs, a fake Spotify). Items marked *(not yet confirmed in Spotify)* have not been run in a real Spotify session yet.
 
+## Unreleased
+
+### Skin Studio
+- New **Studio → Skin** area. Skins are now data, drawn by the same code in the game and in the preview:
+  - Notes: 11 shapes (bar, pill, arrow, chevron, circle, ring, diamond, hexagon, square, pixel, star), five fills (solid, gradient, glass, hollow, two-tone), height, width, outline and its colour, opacity, glow, shadow, highlight, and your own image per lane (optionally tinted).
+  - Receptors: their own shape (or the notes'), style (outline, ghost, filled, solid), size, pressed size, outline, opacity, pressed glow, images per lane.
+  - Holds: body width, rounded, rails, end cap.
+  - Hit effects: burst (ring, flash, shape, star, none), particles, size, duration, lane flash, miss flash, miss effect.
+  - Colours: lane colours from your theme or the skin's own; optional judgement colours.
+  - **Hit sounds** (new): hit, per-lane hits, hold release, miss and combo milestones, with 10 built-in sounds or your own files (up to 1 MB / 5 s), skin and per-event volume, pitch and random variation. Played through the app's own audio with a voice limit, never through Spotify's player.
+- 12 presets: Classic Arrows, Circles, Minimal, Neon, Glass, Retro, Pixel, Mono, Arcade, Gradient, Futuristic, Custom. Editing a preset makes your own copy, so presets never change. The six original skins stay available.
+- Your skins: new, duplicate, rename, favourite, delete (two clicks), export to a file and import (images and sounds included; files that can't be read fall back to shapes or silence). Edits save automatically; Undo / Redo cover every skin change, including deletes.
+- Preview: play / pause, restart, speed (0.25–2×), note density, HUD on/off, and **You play** mode to try the skin with your own lane keys; a lane-by-lane strip shows each note, idle and pressed receptor. Reset one part or the whole skin to its preset.
+- Studio → Interface → **Artwork opacity**: see-through covers and playlist images.
+- Settings → General: **Check now** and **Preview notice** for the update notice.
+- Not done in this pass: a draggable HUD editor and saving single parts as reusable presets.
+
 ## 0.3.0 · 2026-11-29
 
 ### Interface enhancements

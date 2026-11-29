@@ -13,7 +13,9 @@ import { isTypingTarget } from "../input/keyboard.ts";
 import type { AppContext } from "../ui/app/context.ts";
 import { el } from "../ui/dom.ts";
 import { logo } from "../ui/logo.ts";
-import { demoChart, mountPreview } from "../ui/settings-preview.ts";
+import { demoChart, mountPreview, type PreviewControls } from "../ui/settings-preview.ts";
+import { mountSkinEditor } from "./skin-editor.ts";
+import { restoreSkins, skinsSnapshot } from "../skins/store.ts";
 import { chartSignal, EnvironmentRenderer } from "../render/environment.ts";
 import { envConfig } from "../ui/environment-setup.ts";
 import { lockedBy, readProgress, type RewardKind } from "../progress/achievements.ts";
@@ -47,7 +49,7 @@ import {
   activePreset, presetModified, setActivePreset, updatePreset,
 } from "./presets.ts";
 
-type AreaId = "presets" | "colours" | "type" | "interface" | "backgrounds" | "gameplay" | "hud" | "environment" | "lyrics";
+type AreaId = "presets" | "skin" | "colours" | "type" | "interface" | "backgrounds" | "gameplay" | "hud" | "environment" | "lyrics";
 
 let pendingArea: AreaId | null = null;
 /** Opens the studio on a given area next time it mounts (e.g. from the lyrics page). */
@@ -56,6 +58,7 @@ export function openStudioAt(area: AreaId): void {
 }
 const AREAS: { id: AreaId; label: string; scoped?: boolean; hint: string }[] = [
   { id: "presets", label: "Presets", hint: "Themes and setups: browse, try, save, share." },
+  { id: "skin", label: "Skin", hint: "Notes, receptors, holds, hit effects, colours and sounds." },
   { id: "colours", label: "Colours", scoped: true, hint: "Every colour token, linked or fixed." },
   { id: "type", label: "Typography", scoped: true, hint: "Fonts for the interface, titles and gameplay text." },
   { id: "interface", label: "Interface", hint: "Shape, density, navigation, motion." },
@@ -125,8 +128,8 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
   let trying: { name: string; look: Look; settings: Settings } | null = null;
 
   // ---------- History (undo / redo) ----------
-  type Snap = { look: string; settings: string };
-  const snap = (): Snap => ({ look: JSON.stringify(getLook()), settings: JSON.stringify(ctx.settings) });
+  type Snap = { look: string; settings: string; skins: string };
+  const snap = (): Snap => ({ look: JSON.stringify(getLook()), settings: JSON.stringify(ctx.settings), skins: skinsSnapshot() });
   const undo: Snap[] = [];
   const redo: Snap[] = [];
   let lastKey = "";
@@ -146,6 +149,8 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
   const restore = (s: Snap) => {
     setLook(JSON.parse(s.look) as Look);
     ctx.setSettings(sanitizeSettings(JSON.parse(s.settings)));
+    restoreSkins(s.skins);
+    skinEd?.sync();
     afterChange();
   };
 
@@ -401,6 +406,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     seg(uiDef("navStyle", "Navigation style", "How the current page is marked in the sidebar."), [["bar", "Side bar"], ["fill", "Filled"], ["underline", "Underline"]], () => getLook().ui.navStyle, (v) => setUi("navStyle", v as UiLook["navStyle"])),
     tog(uiDef("navIcons", "Navigation icons", "Icons next to sidebar items."), () => getLook().ui.navIcons, (v) => setUi("navIcons", v)),
     seg(uiDef("artShape", "Artwork shape", "Covers in lists, tiles, the wheel and the player bar."), [["square", "Square"], ["rounded", "Rounded"], ["circle", "Circle"]], () => getLook().ui.artShape, (v) => setUi("artShape", v as UiLook["artShape"])),
+    slider(uiDef("artOpacity", "Artwork opacity", "See-through covers and playlist images (lists, tiles, headers, sidebar, wheel, player bar)."), 0.1, 1, 0.01, () => getLook().ui.artOpacity, (v) => setUi("artOpacity", v), pct),
     slider(uiDef("panelOpacity", "Panel opacity", "Sidebar and player bar over custom backgrounds."), 0.4, 1, 0.05, () => getLook().ui.panelOpacity, (v) => setUi("panelOpacity", v), pct),
     slider(uiDef("blur", "Artwork background blur", "Blur of album-art backgrounds (song select, lyrics)."), 0, 100, 1, () => getLook().ui.blur, (v) => setUi("blur", v), px),
     seg(uiDef("motion", "Motion", "Full; Calm (no ambient drifting); None (no animation at all)."), [["full", "Full"], ["calm", "Calm"], ["none", "None"]], () => getLook().ui.motion, (v) => setUi("motion", v as UiLook["motion"])),
@@ -491,7 +497,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
       id: "s.noteSkin",
       area: "gameplay",
       label: "Note skin",
-      desc: "Notes, receptors, holds and hit effects.",
+      desc: "The original drawn skins. For presets, your own skins, hit sounds and every detail, open the Skin area.",
       modified: () => ctx.settings.noteSkin !== DEFAULT_SETTINGS.noteSkin,
       reset: () => editSettings("reset.noteSkin", { noteSkin: DEFAULT_SETTINGS.noteSkin }),
       build() {
@@ -691,6 +697,20 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
 
   // ---------- Rendering ----------
   let disposePreview: (() => void) | null = null;
+  let previewControls: PreviewControls | null = null;
+  let skinEd: ReturnType<typeof mountSkinEditor> | null = null;
+  const skinEditor = () =>
+    (skinEd ??= mountSkinEditor({
+      settings: () => ctx.settings,
+      use: (id) => ctx.setSettings(sanitizeSettings({ ...ctx.settings, noteSkin: id })),
+      remember,
+      changed: () => afterChange(),
+      preview: () => previewControls,
+      laneColors: () => {
+        const c = resolvedHex(getLook(), "gameplay");
+        return [c.lane1, c.lane2, c.lane3, c.lane4].map((h) => h.slice(0, 7));
+      },
+    }));
   let updatePreview: ((s: Settings) => void) | null = null;
 
   function afterChange(): void {
@@ -762,7 +782,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
           query = search.value = "";
           renderNav();
           renderEditor();
-          if (a.id === "environment" && mode !== "gameplay") setMode("gameplay"); // its controls only show in the gameplay preview
+          if ((a.id === "environment" || a.id === "skin") && mode !== "gameplay") setMode("gameplay"); // their controls only show in the gameplay preview
         });
         return b;
       }),
@@ -817,6 +837,10 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     const nodes: HTMLElement[] = [head];
     if (!query && a.scoped) nodes.push(scopeBar());
     if (!query && area === "presets") nodes.push(presetsView());
+    if (!query && area === "skin") {
+      head.lastElementChild?.remove(); // the skin editor has its own resets
+      nodes.push(skinEditor().el);
+    }
     if (!query && area === "colours") nodes.push(colourTools());
     if (!query && area === "gameplay") nodes.push(el("p", { className: "sms-desc sms-note" }, "Lane, hit-line and judgement colours are in Colours → Gameplay (use the Gameplay layer to change them only in game)."));
     let group = "";
@@ -1127,13 +1151,26 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     disposePreview?.();
     disposePreview = null;
     updatePreview = null;
+    previewControls = null;
     for (const b of previewTabs.querySelectorAll<HTMLElement>("button")) b.setAttribute("aria-selected", String(b.dataset["mode"] === m));
     previewBox.replaceChildren();
     if (m === "gameplay") {
       const host = el("div", { className: "sms-pv-game smania-game" });
       previewBox.append(host);
       try {
-        const p = mountPreview(host, ctx.settings);
+        const p = mountPreview(host, ctx.settings, {
+          // Hit sounds of the skin being edited (only while the Skin area is open).
+          onJudgement: (lane, j, part, combo) => {
+            const snd = area === "skin" ? skinEd?.sounds : null;
+            if (!snd) return;
+            if (j === "miss") snd.miss();
+            else if (part === "tail") snd.holdEnd(lane);
+            else snd.hit(lane);
+            snd.combo(combo);
+          },
+        });
+        previewControls = p.controls;
+        skinEd?.applyPreview();
         // The gameplay background layer, as the game screen mounts it.
         const unBg = mountBackground(host, "gameplay", true);
         updatePreview = (s) => p.update(s);
@@ -1185,6 +1222,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
   renderEditor();
   setMode("client");
   return () => {
+    skinEd?.dispose();
     stopTrying(true);
     window.removeEventListener("keydown", onKey);
     offEsc();

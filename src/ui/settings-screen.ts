@@ -2,6 +2,7 @@
 // a live preview, key rebinding and links to timing calibration.
 
 import { APP_VERSION } from "../app/version.ts";
+import { UPDATE_NOTICE_EVENT, checkForUpdate, nextPatch, type UpdateNoticeDetail } from "../integration/update-check.ts";
 import { validateWindows, type JudgementWindows } from "../core/judgement/judgement.ts";
 import { keyLabel } from "../input/keyboard.ts";
 import {
@@ -69,6 +70,27 @@ export function mountSettingsScreen(c: HTMLElement, ctx: SettingsContext): () =>
     refreshers.push(sync);
     sync();
     return field(label, desc, input, out);
+  };
+
+  /** Check now (skips the once-a-day limit) and a labelled preview of the sidebar notice. */
+  const updateTester = () => {
+    const status = el("span", { className: "smania-set-desc", role: "status" });
+    const notify = (d: UpdateNoticeDetail) => window.dispatchEvent(new CustomEvent(UPDATE_NOTICE_EVENT, { detail: d }));
+    const preview = el("button", { type: "button", className: "smania-btn is-ghost" }, "Preview notice");
+    preview.addEventListener("click", () => {
+      notify({ version: nextPatch(APP_VERSION), preview: true });
+      status.textContent = "Shown in the sidebar (marked as a preview; Skip won't be remembered).";
+    });
+    const check = el("button", { type: "button", className: "smania-btn" }, "Check now");
+    check.addEventListener("click", async () => {
+      check.disabled = true;
+      status.textContent = "Checking…";
+      const v = await checkForUpdate({ force: true });
+      check.disabled = false;
+      if (v) notify({ version: v });
+      status.textContent = v ? `Version ${v} is available: see the sidebar.` : `No newer version found (this is ${APP_VERSION}, or GitHub couldn't be reached).`;
+    });
+    return el("div", { className: "smania-set" }, el("div", { className: "smania-set-text" }, el("span", { className: "smania-set-label" }, "Test the update notice"), status), el("div", { className: "smania-set-ctl" }, check, preview));
   };
 
   const toggle = (key: BoolKey, label: string, desc: string) => {
@@ -226,6 +248,7 @@ export function mountSettingsScreen(c: HTMLElement, ctx: SettingsContext): () =>
     ],
     general: [
       toggle("updateCheck", "Check for updates", `Once a day, read the latest version number from the project's GitHub page and show a notice in the sidebar when there is a newer one. Nothing about you is sent. This is version ${APP_VERSION}.`),
+      updateTester(),
     ],
   };
   refreshers.forEach((r) => r());

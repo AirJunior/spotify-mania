@@ -148,3 +148,29 @@ export function mountBackground(host: HTMLElement, scope: Scope, onlyWhenOverrid
     host.classList.remove("has-bg-host", "has-custom-bg");
   };
 }
+
+/** Stores any blob under an id (skin images and sounds share this device-only store). */
+export async function putAsset(id: string, blob: Blob): Promise<void> {
+  const d = await db();
+  await new Promise<void>((resolve, reject) => {
+    const tx = d.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).put(blob, id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Couldn't save the file."));
+  });
+  urls.delete(id);
+}
+
+/** The stored blob, or null if it's gone (or storage isn't available). */
+export async function getAsset(id: string): Promise<Blob | null> {
+  try {
+    const d = await db();
+    return await new Promise<Blob | null>((resolve) => {
+      const req = d.transaction(STORE).objectStore(STORE).get(id);
+      req.onsuccess = () => resolve(req.result instanceof Blob ? req.result : null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}

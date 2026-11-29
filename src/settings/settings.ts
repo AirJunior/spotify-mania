@@ -353,7 +353,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     heightRatio: clamp(r.heightRatio, LIMITS.heightRatio, d.heightRatio),
     laneOpacity: clamp(r.laneOpacity, LIMITS.laneOpacity, d.laneOpacity),
     noteScale: clamp(r.noteScale, LIMITS.noteScale, d.noteScale),
-    noteSkin: typeof r.noteSkin === "string" && SKIN_IDS.includes(r.noteSkin) ? r.noteSkin : d.noteSkin,
+    noteSkin: typeof r.noteSkin === "string" && (SKIN_IDS.includes(r.noteSkin) || /^[pu]:[a-z0-9-]{1,40}$/i.test(r.noteSkin)) ? r.noteSkin : d.noteSkin,
     holdStyle: oneOf(r.holdStyle, ["solid", "outline", "striped"] as const, d.holdStyle),
     laneBackgrounds: bool(r.laneBackgrounds, d.laneBackgrounds),
     effects: oneOf(r.effects, ["full", "reduced", "off"] as const, d.effects),

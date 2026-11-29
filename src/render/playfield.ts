@@ -9,6 +9,9 @@ import { NoteState, type NotePart } from "../core/gameplay/session.ts";
 import { JUDGEMENTS, type Judgement } from "../core/judgement/judgement.ts";
 import type { EffectsLevel } from "../settings/settings.ts";
 import { DEFAULT_SKIN, getSkin, type NoteGeom, type Skin } from "./skins/index.ts";
+import { buildSkin } from "./skins/custom.ts";
+import { onSkinAsset, skinImage } from "../skins/assets.ts";
+import type { SkinDef } from "../skins/def.ts";
 import { GREY, easeOut, hexAlpha } from "./skins/skin.ts";
 
 export interface PlayfieldConfig {
@@ -45,6 +48,8 @@ export interface PlayfieldConfig {
   holdStyle: "solid" | "outline" | "striped";
   /** Note skin id (see render/skins). Visual only. */
   skin: string;
+  /** A skin made in the Skin Studio (overrides `skin` when set). */
+  skinDef?: SkinDef | null;
   /** Glow strength 0–1 (0 = none). */
   glow: number;
   hitEffects: boolean;
@@ -380,7 +385,11 @@ export class PlayfieldRenderer {
     return { cssW: this.cssW, cssH: this.cssH, dpr: this.dpr, effects: this.config.effects };
   }
 
+  /** Redraws note sprites when a skin image finishes loading. */
+  private unsubAssets = onSkinAsset(() => this.config.skinDef && this.layout());
+
   dispose(): void {
+    this.unsubAssets();
     this.observer.disconnect();
     this.canvas.remove();
   }
@@ -411,7 +420,7 @@ export class PlayfieldRenderer {
     this.y = Math.round(this.cssH - this.h); // anchored to the bottom
     this.judgeY = Math.round(this.y + this.h * (1 - c.judgeLineOffset));
     this.pad = Math.max(3, Math.round(this.laneW * 0.06));
-    const sk = (this.skin = getSkin(c.skin));
+    const sk = (this.skin = c.skinDef ? buildSkin(c.skinDef, skinImage) : getSkin(c.skin));
     const nw = this.laneW - this.pad * 2;
     this.noteH = Math.round(Math.max(6, Math.min(sk.maxH * Math.max(1, c.noteScale), nw, nw * sk.aspect * c.noteScale)));
 

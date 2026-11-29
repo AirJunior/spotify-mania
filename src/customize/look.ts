@@ -101,6 +101,8 @@ export interface UiLook {
   artShape: "square" | "rounded" | "circle";
   /** Opacity of the sidebar and player bar over custom backgrounds. */
   panelOpacity: number;
+  /** Opacity of covers and playlist images everywhere (lists, tiles, headers, wheel, player bar). */
+  artOpacity: number;
 }
 
 export type BgKind = "theme" | "solid" | "gradient" | "image" | "album" | "animated";
@@ -183,7 +185,7 @@ export const DEFAULT_TOKENS: Record<TokenId, TokenValue> = {
 };
 
 export const DEFAULT_TYPE: TypeLook = { ui: "Rubik", display: "Baloo 2", play: "Baloo 2", score: "Baloo 2", playWeight: 800, tracking: -0.01 };
-export const DEFAULT_UI: UiLook = { radius: 1, density: "normal", border: 2, shadows: "hard", blur: 50, motion: "full", navStyle: "bar", navIcons: true, artShape: "rounded", panelOpacity: 1 };
+export const DEFAULT_UI: UiLook = { radius: 1, density: "normal", border: 2, shadows: "hard", blur: 50, motion: "full", navStyle: "bar", navIcons: true, artShape: "rounded", panelOpacity: 1, artOpacity: 1 };
 export const DEFAULT_BG: BgLook = { kind: "theme", color: "#0f0c1f", color2: "#3a1650", angle: 160, imageId: null, animated: "aurora", blur: 0, dim: 0.35, parallax: false, particles: false, reactive: false };
 
 /** Built-in themes: overrides on top of the default look. */
@@ -316,6 +318,7 @@ export function sanitizeLook(raw: unknown): Look {
       navIcons: bool(u["navIcons"], DEFAULT_UI.navIcons),
       artShape: pick(u["artShape"] as UiLook["artShape"], ["square", "rounded", "circle"] as const, DEFAULT_UI.artShape),
       panelOpacity: num(u["panelOpacity"], 0.4, 1, DEFAULT_UI.panelOpacity),
+      artOpacity: num(u["artOpacity"], 0.1, 1, DEFAULT_UI.artOpacity),
     },
     screens,
   };
@@ -394,6 +397,7 @@ function uiRules(ui: UiLook): string {
   if (ui.navStyle === "underline") r.push(`html .sm-nav-item[aria-current="true"]{background:none!important;text-decoration:underline 3px var(--sm-active);text-underline-offset:6px}html .sm-nav-item[aria-current="true"]::after{display:none}`);
   if (!ui.navIcons) r.push(`html .sm-nav-item::before{display:none}html .sm-nav-item.is-quiet{padding-left:12px}`);
   const art = ui.artShape === "circle" ? "50%" : ui.artShape === "square" ? "0" : null;
+  if (ui.artOpacity < 1) r.push(`html .smania-root :is(.sm-track-art,.sm-tile-art,.sm-lib-art,.sm-head-art,.sm-hero-art,.sm-song-art,.sm-play-art,.sm-arch-art,.sm-rail-list-art,.sm-pb-img,.sm-ly-next-art,.smania-lib-img,.smania-wheel-art,.smania-detail-img,.smania-si-art){opacity:${ui.artOpacity}}`);
   if (art) r.push(`html .smania-root :is(.sm-track-art,.sm-tile-art,.sm-lib-art,.smania-lib-img,.smania-wheel-art,.sm-pb-img,.smania-si-art img,.smania-si-art .is-sleeve){border-radius:${art}!important}`);
   return r.join("\n");
 }

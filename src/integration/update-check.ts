@@ -37,13 +37,13 @@ const write = (store: KV | null, s: Stored) => {
  * The newer version available, or null (up to date, skipped, or the check failed).
  * Uses the last result when it is less than a day old.
  */
-export async function checkForUpdate(opts: { fetchFn?: typeof fetch; now?: number; store?: KV | null; current?: string } = {}): Promise<string | null> {
+export async function checkForUpdate(opts: { fetchFn?: typeof fetch; now?: number; store?: KV | null; current?: string; force?: boolean } = {}): Promise<string | null> {
   const store = opts.store === undefined ? kv() : opts.store;
   const now = opts.now ?? Date.now();
   const current = opts.current ?? APP_VERSION;
   const s = read(store);
   let latest = s.latest;
-  if (!s.checkedAt || now - s.checkedAt >= DAY) {
+  if (opts.force || !s.checkedAt || now - s.checkedAt >= DAY) {
     try {
       const res = await (opts.fetchFn ?? fetch)(VERSION_URL, { cache: "no-store" });
       if (res.ok) {
@@ -56,9 +56,21 @@ export async function checkForUpdate(opts: { fetchFn?: typeof fetch; now?: numbe
     }
   }
   if (!latest || compareVersions(latest, current) <= 0) return null;
-  if (s.dismissed && compareVersions(s.dismissed, latest) >= 0) return null; // "skip this version"
+  if (!opts.force && s.dismissed && compareVersions(s.dismissed, latest) >= 0) return null; // "skip this version" (a manual check still reports it)
   return latest;
 }
+
+/** The version after this one (for previewing the notice). */
+export const nextPatch = (v: string): string => {
+  const p = v.split(".").map((x) => parseInt(x, 10) || 0);
+  while (p.length < 3) p.push(0);
+  p[2]!++;
+  return p.join(".");
+};
+
+/** Settings asks the sidebar to show the notice (a real result, or a labelled preview). */
+export const UPDATE_NOTICE_EVENT = "smania:update-notice";
+export type UpdateNoticeDetail = { version: string; preview?: boolean };
 
 /** Don't mention this version (or older) again. */
 export function skipVersion(version: string, store: KV | null = kv()): void {
