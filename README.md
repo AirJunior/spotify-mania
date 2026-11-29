@@ -175,10 +175,10 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 > Screenshots are from the real app running in the project's test page, which uses **placeholder songs and artwork** instead of a Spotify account. Your library and covers appear in their place.
 
 <p align="center">
-  <img src="docs/assets/screenshots/gameplay.png" alt="Gameplay: four lanes, a pressed lane with its flash, a GOOD judgement and the score panel" width="49%">
+  <img src="docs/assets/screenshots/gameplay-lyrics.png" alt="Gameplay synced to a Spotify song: a 98 combo, the score panel, and word-by-word lyrics beside the playfield" width="49%">
   <img src="docs/assets/screenshots/local-charts.png" alt="Local charts browser: a song expanded into its five difficulties with star ratings, sort, filter and folder controls" width="49%">
 </p>
-<p align="center"><sub><b>Gameplay</b>, with lane flash, judgement and live score · <b>Local charts</b>: songs expand into difficulties with star ratings</sub></p>
+<p align="center"><sub><b>Gameplay</b> synced to Spotify, with live score and word-by-word lyrics · <b>Local charts</b>: songs expand into difficulties with star ratings</sub></p>
 
 <p align="center">
   <img src="docs/assets/screenshots/results.png" alt="Results: grade, score, accuracy, judgement breakdown and a suggested timing offset" width="49%">
@@ -198,6 +198,7 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 
 | | |
 |:--:|:--:|
+| <img src="docs/assets/screenshots/gameplay.png" alt="Gameplay with a lane flash and judgement" width="100%"><br><sub>Gameplay: lane flash, judgement and score</sub> | |
 | <img src="docs/assets/screenshots/skin-studio.png" alt="Skin Studio" width="100%"><br><sub>Skin Studio: presets, your skins, part editors, playable preview</sub> | <img src="docs/assets/screenshots/lyrics-visualiser.png" alt="Lyrics visualiser layout" width="100%"><br><sub>Lyrics: Visualiser layout, Neon style</sub> |
 | <img src="docs/assets/screenshots/client-home.png" alt="Home page" width="100%"><br><sub>Home: on air, shortcuts, recent plays, mini lyrics above the player</sub> | <img src="docs/assets/screenshots/library.png" alt="Library page" width="100%"><br><sub>Library: Local charts and Liked Songs up front</sub> |
 | <img src="docs/assets/screenshots/personal-best.png" alt="Results with a new personal best" width="100%"><br><sub>Results: new personal best, previous best and improvement</sub> | <img src="docs/assets/screenshots/personal-best-select.png" alt="Song select showing the personal best of the selected difficulty" width="100%"><br><sub>Song select: personal best and grade per difficulty</sub> |
