@@ -2,6 +2,12 @@
 
 Changes are tested by the automated suite (`npm run check`) and by driving the real app in the project's test page (headless Edge, placeholder songs, a fake Spotify). Items marked *(not yet confirmed in Spotify)* have not been run in a real Spotify session yet.
 
+## 0.4.1 · 2026-11-29
+
+- Lyrics show in game again. The box beside the playfield had shrunk to zero width and hid every line. It now has its own width; lines are right-aligned and wrap.
+- The current lyric line is no longer cut off at the edge, in game or in the mini lyrics above the player.
+- The lyrics page toolbar no longer sits under Spotify's window buttons (minimise, maximise, close).
+
 ## 0.4.0 · 2026-11-29
 
 ### Performance and memory
