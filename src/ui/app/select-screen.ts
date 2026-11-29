@@ -109,10 +109,15 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
   const importGo = el("button", { type: "button", className: "smania-btn is-play" }, "Import");
   const importMsg = el("span", { className: "smania-set-desc", role: "status" });
   const importRow = el("div", { className: "smania-code-row", hidden: true }, importInput, importGo, importMsg);
-  importBtn.addEventListener("click", () => {
+  // Also in the list toolbar: inside the Spotify client the top line (with importBtn) is hidden.
+  const codeBtn = el("button", { type: "button", className: "smania-random smania-code-btn", title: "Import a chart someone shared with a code (SM1-…)", "aria-expanded": "false" }, "Enter code");
+  const toggleImport = () => {
     importRow.hidden = !importRow.hidden;
+    codeBtn.setAttribute("aria-expanded", String(!importRow.hidden));
     if (!importRow.hidden) importInput.focus();
-  });
+  };
+  importBtn.addEventListener("click", toggleImport);
+  codeBtn.addEventListener("click", toggleImport);
   const doImport = async () => {
     if (!importInput.value.trim()) return;
     importGo.disabled = true;
@@ -188,7 +193,7 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
         "div",
         { className: "smania-select-body" },
         el("div", { className: "smania-rail" }, el("div", { className: "smania-kicker" }, "Your library"), sourceNav, onAir),
-        el("section", { className: "smania-wheel-area" }, el("div", { className: "smania-wheel-head" }, filterInput, randomBtn, marathonBtn, countEl), marathonPanel, localBar, wheel, wheelState),
+        el("section", { className: "smania-wheel-area" }, el("div", { className: "smania-wheel-head" }, filterInput, randomBtn, marathonBtn, codeBtn, countEl), marathonPanel, localBar, wheel, wheelState),
         detail,
       ),
       keysHint,

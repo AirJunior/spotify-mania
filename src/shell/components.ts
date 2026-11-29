@@ -59,7 +59,7 @@ export function status(text: string, retry?: () => void): HTMLElement {
   return box;
 }
 
-export function pageHead(o: { kicker: string; title: string; sub?: string; artUrl?: string | null; round?: boolean; actions?: HTMLElement[] }): HTMLElement {
+export function pageHead(o: { kicker: string; title: string; sub?: string; artUrl?: string | null; round?: boolean; actions?: HTMLElement[]; desc?: string; meta?: HTMLElement }): HTMLElement {
   return el(
     "header",
     { className: `sm-head${o.artUrl !== undefined ? " has-art" : ""}` },
@@ -69,7 +69,8 @@ export function pageHead(o: { kicker: string; title: string; sub?: string; artUr
       { className: "sm-head-text" },
       el("div", { className: "smania-kicker" }, o.kicker),
       el("h1", { className: "sm-head-title" }, o.title),
-      o.sub ? el("div", { className: "sm-head-sub" }, o.sub) : "",
+      o.desc ? el("p", { className: "sm-head-desc" }, o.desc) : "",
+      o.meta ?? (o.sub ? el("div", { className: "sm-head-sub" }, o.sub) : ""),
       o.actions?.length ? el("div", { className: "sm-head-actions" }, ...o.actions) : "",
     ),
   );

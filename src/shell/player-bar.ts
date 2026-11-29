@@ -5,6 +5,8 @@ import type { CatTrack } from "../integration/spicetify/catalog.ts";
 import { controls } from "../integration/spicetify/controls.ts";
 import { positionAt, type PlaybackSource } from "../platform/playback.ts";
 import { el } from "../ui/dom.ts";
+import { getSettings, onSettings, patchSettings } from "../settings/settings.ts";
+import { mountLyrics, type LyricsController } from "../lyrics/mount.ts";
 import { art, fmt, type ShellCtx } from "./components.ts";
 
 export function mountPlayerBar(host: HTMLElement, source: PlaybackSource, ctx: ShellCtx): () => void {
@@ -23,6 +25,7 @@ export function mountPlayerBar(host: HTMLElement, source: PlaybackSource, ctx: S
   const playChart = el("button", { type: "button", className: "smania-btn is-play sm-pb-chart" }, "Play chart");
   const lyricsBtn = el("button", { type: "button", className: "sm-pb-text" }, "Lyrics");
   const queueBtn = el("button", { type: "button", className: "sm-pb-text" }, "Queue");
+  const miniBtn = el("button", { type: "button", className: "sm-pb-icon sm-pb-mini", title: "Lyrics while you listen (small panel above the player)", "aria-label": "Mini lyrics" }, "♪");
   const volume = el("input", { type: "range", className: "sm-pb-vol", min: 0, max: 100, step: 1, "aria-label": "Volume" });
 
   const eq = el("span", { className: "smania-eq sm-pb-eq", "aria-hidden": "true" }, el("i"), el("i"), el("i"));
@@ -31,9 +34,36 @@ export function mountPlayerBar(host: HTMLElement, source: PlaybackSource, ctx: S
     { className: "sm-pb" },
     el("div", { className: "sm-pb-left" }, artBox, el("div", { className: "sm-pb-meta" }, title, artist), eq, like),
       el("div", { className: "sm-pb-center" }, el("div", { className: "sm-pb-buttons" }, shuffle, prev, playPause, next, repeat), el("div", { className: "sm-pb-seekrow" }, tNow, seek, tEnd)),
-      el("div", { className: "sm-pb-right" }, playChart, lyricsBtn, queueBtn, volume),
+      el("div", { className: "sm-pb-right" }, playChart, miniBtn, lyricsBtn, queueBtn, volume),
   );
   host.append(bar);
+
+  // ---------- Mini lyrics: the same engine as the lyrics page, two lines above the player ----------
+  const miniPanel = el("button", { type: "button", className: "lxm", hidden: true, title: "Open the lyrics page" });
+  host.append(miniPanel);
+  let miniView: LyricsController | null = null;
+  let miniHasLyrics = false;
+  const syncMini = () => {
+    const want = getSettings().lyricsPlayer;
+    miniBtn.classList.toggle("is-on", want);
+    if (want && !miniView) {
+      miniView = mountLyrics(miniPanel, source, { variant: "mini", onStatus: (st) => ((miniHasLyrics = st === "synced"), placeMini()) });
+    } else if (!want && miniView) {
+      miniView.dispose();
+      miniView = null;
+      miniHasLyrics = false;
+    }
+    placeMini();
+  };
+  const placeMini = () => {
+    const onPage = !!document.querySelector(".is-lyrics-page, .sm-studio") || !!document.querySelector(".sm-shell.is-playing");
+    const show = !!miniView && miniHasLyrics && !onPage;
+    if (miniPanel.hidden === show) miniPanel.hidden = !show;
+  };
+  miniPanel.addEventListener("click", () => ctx.router.toggleLyrics());
+  miniBtn.addEventListener("click", () => patchSettings({ lyricsPlayer: !getSettings().lyricsPlayer }));
+  const offMini = onSettings(syncMini);
+  syncMini();
 
   /** Marks rows of the playing track anywhere in the shell (song lists and the song wheel). */
   let markedUri: string | null = null;
@@ -67,7 +97,17 @@ export function mountPlayerBar(host: HTMLElement, source: PlaybackSource, ctx: S
       lastUri = t?.uri ?? null;
       artBox.replaceChildren(art(t?.artUrl ?? null, "sm-pb-img", t?.title ?? "♪"));
       title.textContent = t?.title ?? (s.available ? "Nothing playing" : "Spotify unavailable");
-      artist.textContent = t?.artists ?? "";
+      // Artists are links (as in Spotify), when the player gives their uris.
+      const list = t?.artistList?.filter((a) => a.uri.startsWith("spotify:artist:")) ?? [];
+      if (list.length) {
+        artist.replaceChildren();
+        list.forEach((a, i) => {
+          if (i) artist.append(", ");
+          const b = el("button", { type: "button", className: "sm-link sm-pb-artist-link", title: `Go to ${a.name}` }, a.name);
+          b.addEventListener("click", () => ctx.router.go({ v: "artist", uri: a.uri }));
+          artist.append(b);
+        });
+      } else artist.textContent = t?.artists ?? "";
       playChart.disabled = !t || t.isLocal;
     }
     setText(playPause, s.playing ? "❚❚" : "▶");
@@ -111,10 +151,12 @@ export function mountPlayerBar(host: HTMLElement, source: PlaybackSource, ctx: S
   });
 
   const unsub = source.subscribe(() => render());
-  const timer = setInterval(render, 250);
+  const timer = setInterval(() => (render(), placeMini()), 250);
   render();
   return () => {
     clearInterval(timer);
+    offMini();
+    miniView?.dispose();
     unsub();
     host.replaceChildren();
   };

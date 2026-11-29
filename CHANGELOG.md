@@ -4,6 +4,50 @@ Changes are tested by the automated suite (`npm run check`) and by driving the r
 
 ## Unreleased
 
+### Fixes and Spotify-like details
+- **Settings no longer reset.** Spotify's own code can clear the shared storage, which wiped settings, skins, presets and best scores. Everything (except caches) is now also kept in a second store (IndexedDB) and put back on start when it's missing. If that store doesn't answer within 1.5 s, the app starts anyway.
+- Playlist pages show what Spotify shows: public or private, the description, the owner with their picture, saves, song count and total length.
+- Artist names in the player bar open the artist's page.
+- Colour pickers follow their swatch while you scroll, close when it scrolls out of view, and opening one closes any other.
+- Lyrics: finished words no longer blink while switching from the fill to the solid colour; the mini panel shows both lines in full.
+- Song select: **Enter code** (share codes) is in the list toolbar, since the top bar is hidden inside the Spotify client.
+- Update notice: the menu shows the version change and where to run the command; *Copy update command* includes your folder, so it works from any terminal.
+- README: shorter feature table in two rows; new screenshots.
+
+### Lyrics remaster
+- One new lyrics engine drives four places: the lyrics page, a new mini lyrics panel above the player (the ♪ button), the in-game lyrics and the Studio preview.
+  - Lines glide into place on springs, and neighbouring lines follow with a slight ripple.
+  - Lines fade, blur and shrink with distance from the current one.
+  - Only the line being sung updates each frame.
+- Word-timed lyrics fill word by word, using each word's real start and end. Long held notes swell and light up letter by letter.
+- Line-timed lyrics sweep across the whole line; no word timing is invented. Untimed lyrics scroll normally.
+- AMLL TTML lyrics now keep the extra parts that were dropped before:
+  - Background vocals appear smaller, under the line, with their own timing.
+  - Duets: the second singer's lines sit on the other side, and lines sung together are centred.
+  - Translations, with a choice of language, and romanisation are read from either place they can appear in the TTML file.
+- Instrumental breaks show three dots that fill as the break passes.
+- 8 styles that differ in typography, arrangement and motion: Cinematic, Karaoke, Minimal, Neon, Typewriter, Floating, Wave and Retro.
+- Custom style, with control over:
+  - Text: font, weight, size, alignment, capitals, letter, word and line spacing.
+  - Layout: width, visible lines, arrangement.
+  - Motion: word animation, line entrance, current-line size, blur, fade, motion speed.
+  - Look: glow, outline, shadow, texture and five colours.
+  - You can save, rename, duplicate and delete your own styles.
+- Layouts:
+  - Full: the song panel beside the lyrics.
+  - Focus: the current line centred.
+  - Immersive: no interface. It comes back when you move the mouse; Esc leaves, and fullscreen is optional.
+  - Visualiser: beat and loudness bars from Spotify's analysis. No audio is read.
+- Backdrop: blurred artwork that crossfades between songs, three slow lights in colours taken from the cover, grain and particles. Effects can be Full, Reduced or Off, and reduced motion is respected.
+- Interaction:
+  - Click a line or a word to seek there.
+  - Scroll or use the arrow keys to look around. Following pauses until you press "Back to the current line" or the set time passes.
+  - The sync offset is adjustable with − and + on the page.
+  - Translation, romanisation and backing-vocal toggles appear only when the song has them.
+- Matching: LRCLIB results must be the same version as the song playing (live, remix, acoustic, instrumental, demo, sped up or slowed, cover).
+- The lyrics cache was renewed, so stored lyrics pick up the new structure.
+- Settings: the old lyrics modes move to the matching style and layout.
+
 ### Skin Studio
 - New **Studio → Skin** area. Skins are now data, drawn by the same code in the game and in the preview:
   - Notes: 11 shapes (bar, pill, arrow, chevron, circle, ring, diamond, hexagon, square, pixel, star), five fills (solid, gradient, glass, hollow, two-tone), height, width, outline and its colour, opacity, glow, shadow, highlight, and your own image per lane (optionally tinted).

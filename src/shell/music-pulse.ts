@@ -17,7 +17,7 @@ import { loadSettings } from "../settings/settings.ts";
 
 const CACHE = 8;
 const RETRY_MS = [3000, 8000, 20000];
-const TARGETS = ".sm-logo, .sm-pb, .sm-lyrics-bg, .smania-bg, .sm-bg-layer.is-reactive, .sm-ly.is-mode-beat";
+const TARGETS = ".sm-logo, .sm-pb, .lxb, .lxp, .smania-bg, .sm-bg-layer.is-reactive";
 
 /** What the pulse needs: beat times (ms) and a 0..1 loudness envelope. RhythmAnalysis fits. */
 export interface PulseData {

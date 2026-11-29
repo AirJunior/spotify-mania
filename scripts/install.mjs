@@ -1,7 +1,7 @@
 // Copies dist/spotify-mania into Spicetify's user CustomApps folder.
 // It does not modify Spicetify's config or restart Spotify; it prints the
 // commands for that, because `spicetify apply` restarts the client.
-import { cpSync, existsSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir, platform } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -25,6 +25,14 @@ if (!existsSync(userDir)) {
 
 const target = join(userDir, "CustomApps", APP_ID);
 cpSync(dist, target, { recursive: true });
+// Remember this folder in the installed copy, so the in-app update notice can
+// offer a command that works from anywhere (npm run update --prefix "<folder>").
+// Only when it's a git clone (npm run update needs git). The path stays on this computer.
+const root = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
+if (existsSync(join(root, ".git"))) {
+  const index = join(target, "index.js");
+  writeFileSync(index, `globalThis.__SMANIA_SOURCE=${JSON.stringify(root)};\n` + readFileSync(index, "utf8"));
+}
 console.log(`Installed to ${target}`);
 const themeSrc = fileURLToPath(new URL("../dist/theme/SpotifyMania", import.meta.url));
 const themeTarget = join(userDir, "Themes", "SpotifyMania");

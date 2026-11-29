@@ -7,6 +7,7 @@ import { spotifyPreviewEnv, wireSpotifyPreviewStops } from "../integration/spice
 import { getPreviewPlayer } from "../preview/preview-player.ts";
 import { installErrorCollector } from "../app/diagnostics.ts";
 import { startBootScreen } from "./boot-screen.ts";
+import { startDurableStorage } from "../platform/durable.ts";
 
 import { APP_PATH as SHELL_PATH, PENDING_KEY, nativeToRoute } from "../shell/router.ts";
 
@@ -180,4 +181,5 @@ function boot(): void {
   }, true);
 }
 
-boot();
+// Put settings back first if Spotify wiped localStorage (platform/durable.ts).
+void startDurableStorage().then(boot, boot);

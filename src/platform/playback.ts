@@ -6,6 +6,9 @@ export interface TrackInfo {
   uri: string;
   title: string;
   artists: string;
+  /** Each artist with its uri, when the player says (for links). */
+  artistList?: { name: string; uri: string }[];
+  albumUri?: string | null;
   album: string | null;
   artUrl: string | null;
   durationMs: number;

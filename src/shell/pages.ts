@@ -24,6 +24,7 @@ import type { ArchTrack } from "../architect/model.ts";
 import type { Route } from "./router.ts";
 import { browseState, libraryControls } from "../ui/library-controls.ts";
 import { likedContextUri } from "../integration/spicetify/controls.ts";
+import { fmtSaves, fmtTotal, playlistDetails, type PlaylistDetails } from "../integration/spicetify/playlist-meta.ts";
 
 export interface PageDeps {
   /** Playlist Architect (Spotify only). */
@@ -502,6 +503,20 @@ const liked: Page = (host, { ctx, library }) => {
   return () => void (st.alive = false);
 };
 
+/** Owner (with picture) • saves • songs, total time: Spotify's playlist header line. */
+function playlistMetaLine(creator: string | null, d: PlaylistDetails | null, tracks: CatTrack[]): HTMLElement {
+  const owner = d?.owner;
+  const parts: (HTMLElement | string)[] = [];
+  if (owner || creator) parts.push(el("span", { className: "sm-head-owner" }, owner?.imageUrl ? el("img", { className: "sm-head-avatar", src: owner.imageUrl, alt: "" }) : "", el("b", null, owner?.name ?? creator ?? "")));
+  if (d?.followers) parts.push(fmtSaves(d.followers));
+  const count = d?.totalLength ?? tracks.length;
+  const ms = d?.durationMs ?? tracks.reduce((a, t) => a + (t.durationMs || 0), 0);
+  parts.push(`${count.toLocaleString("en-US")} song${count === 1 ? "" : "s"}${ms > 0 ? `, ${fmtTotal(ms)}` : ""}`);
+  const line = el("div", { className: "sm-head-sub sm-head-meta" });
+  parts.forEach((p, i) => (i ? line.append(el("span", { className: "sm-head-dot", "aria-hidden": "true" }, "•"), p) : line.append(p)));
+  return line;
+}
+
 const playlist: Page = (host, { ctx, library, architect }, route) => {
   if (route.v !== "playlist") return;
   const body = el("div");
@@ -509,7 +524,7 @@ const playlist: Page = (host, { ctx, library, architect }, route) => {
   const st = load(
     body,
     async () => {
-      const [tracks, items, editable] = await Promise.all([library.tracks({ id: route.uri, uri: route.uri, name: "", kind: "playlist" }), libraryItems(library).catch(() => [] as LibraryItem[]), canEditPlaylist(route.uri)]);
+      const [tracks, items, editable, details] = await Promise.all([library.tracks({ id: route.uri, uri: route.uri, name: "", kind: "playlist" }), libraryItems(library).catch(() => [] as LibraryItem[]), canEditPlaylist(route.uri), playlistDetails(route.uri)]);
       // Row ids (needed to move rows) only for playlists you can edit.
       const editor = architect?.editor ?? null;
       let rows: ArchTrack[] | null = null;
@@ -517,9 +532,9 @@ const playlist: Page = (host, { ctx, library, architect }, route) => {
         const r = await editor.rows(route.uri).catch(() => null);
         if (r && r.length === tracks.length && r.every((x, i) => x.uri === tracks[i]!.uri && x.uid)) rows = r;
       }
-      return { tracks: tracks.map(toCat), meta: items.find((i) => i.uri === route.uri), rows, editor };
+      return { tracks: tracks.map(toCat), meta: items.find((i) => i.uri === route.uri), rows, editor, details };
     },
-    ({ tracks, meta, rows, editor }) => {
+    ({ tracks, meta, rows, editor, details }) => {
       const name = meta?.name ?? "Playlist";
       const holder = el("div");
       const reorder: RowReorder | undefined = rows && editor
@@ -540,9 +555,10 @@ const playlist: Page = (host, { ctx, library, architect }, route) => {
       draw();
       return [
         pageHead({
-          kicker: "Playlist",
+          kicker: details?.isPublic === true ? "Public playlist" : details?.isPublic === false ? "Private playlist" : "Playlist",
           title: name,
-          sub: [meta?.creator, `${tracks.length} songs`].filter(Boolean).join(" · "),
+          ...(details?.description ? { desc: details.description } : {}),
+          meta: playlistMetaLine(meta?.creator ?? null, details, tracks),
           artUrl: meta?.imageUrl ?? tracks[0]?.artUrl ?? null,
           actions: [button("Play in Mania", "smania-btn is-play", () => ctx.playInMania(name, tracks, undefined, route.uri)), button("Listen", "smania-btn", () => tracks[0] && ctx.listen(tracks[0].uri, route.uri)), button("Arrange…", "smania-btn is-ghost", () => ctx.router.go({ v: "architect", uri: route.uri }), "Open in the Playlist Architect: shape the order along an energy curve or a smooth flow")],
         }),

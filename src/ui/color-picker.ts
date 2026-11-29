@@ -36,6 +36,22 @@ export function hexToHsv(hex: string): [number, number, number] | null {
 
 export type ColorInput = HTMLElement & { value: string };
 
+/** The floating picker that is open (opening another one closes it). */
+let closeOpenPicker: (() => void) | null = null;
+
+/** Is the element inside the visible area of its scrolling containers (and the window)? */
+function visibleInScroller(node: HTMLElement, r: DOMRect): boolean {
+  if (!node.isConnected || r.bottom < 0 || r.top > window.innerHeight) return false;
+  for (let p = node.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if (o === "auto" || o === "scroll" || o === "hidden") {
+      const pr = p.getBoundingClientRect();
+      if (r.bottom < pr.top || r.top > pr.bottom) return false;
+    }
+  }
+  return true;
+}
+
 export function colorInput(label: string, opts: { inline?: boolean } = {}): ColorInput {
   let hsv: [number, number, number] = [0, 0, 0];
   let hex = "#000000";
@@ -146,14 +162,27 @@ export function colorInput(label: string, opts: { inline?: boolean } = {}): Colo
   let closeFloating: (() => void) | null = null;
   const openFloating = () => {
     if (closeFloating) return closeFloating();
+    closeOpenPicker?.(); // only one floating picker at a time
     panel.classList.add("is-floating");
     overlayHost().append(panel);
-    const r = swatch.getBoundingClientRect();
-    const pr = panel.getBoundingClientRect();
-    const left = Math.min(window.innerWidth - pr.width - 8, Math.max(8, r.left));
-    const top = r.bottom + 6 + pr.height > window.innerHeight - 8 ? Math.max(8, r.top - 6 - pr.height) : r.bottom + 6;
-    panel.style.left = `${left}px`;
-    panel.style.top = `${Math.min(window.innerHeight - pr.height - 8, Math.max(8, top))}px`;
+    /** Sticks to the swatch while you scroll; closes once the swatch scrolls out of view. */
+    const place = () => {
+      const r = swatch.getBoundingClientRect();
+      if (!visibleInScroller(swatch, r)) return void closeFloating?.();
+      const pr = panel.getBoundingClientRect();
+      const left = Math.min(window.innerWidth - pr.width - 8, Math.max(8, r.left));
+      const top = r.bottom + 6 + pr.height > window.innerHeight - 8 ? Math.max(8, r.top - 6 - pr.height) : r.bottom + 6;
+      panel.style.left = `${left}px`;
+      panel.style.top = `${Math.min(window.innerHeight - pr.height - 8, Math.max(8, top))}px`;
+    };
+    place();
+    let raf = 0;
+    const onScroll = (e: Event) => {
+      if (panel.contains(e.target as Node)) return;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(place);
+    };
+    window.addEventListener("scroll", onScroll, true);
     swatch.setAttribute("aria-expanded", "true");
     const onDown = (e: Event) => {
       if (!panel.contains(e.target as Node) && e.target !== swatch) closeFloating?.();
@@ -167,6 +196,9 @@ export function colorInput(label: string, opts: { inline?: boolean } = {}): Colo
     // The control left the page (screen change): don't leave the panel behind.
     const gone = setInterval(() => !host.isConnected && closeFloating?.(), 500);
     closeFloating = () => {
+      window.removeEventListener("scroll", onScroll, true);
+      cancelAnimationFrame(raf);
+      if (closeOpenPicker === closeFloating) closeOpenPicker = null;
       document.removeEventListener("pointerdown", onDown, true);
       panel.removeEventListener("keydown", onKey);
       clearInterval(gone);
@@ -175,6 +207,7 @@ export function colorInput(label: string, opts: { inline?: boolean } = {}): Colo
       swatch.setAttribute("aria-expanded", "false");
       closeFloating = null;
     };
+    closeOpenPicker = closeFloating;
     square.focus({ preventScroll: true });
   };
   swatch.addEventListener("click", (e) => (e.stopPropagation(), openFloating()));

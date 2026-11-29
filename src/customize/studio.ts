@@ -15,6 +15,8 @@ import { el } from "../ui/dom.ts";
 import { logo } from "../ui/logo.ts";
 import { demoChart, mountPreview, type PreviewControls } from "../ui/settings-preview.ts";
 import { mountSkinEditor } from "./skin-editor.ts";
+import { mountLyricsEditor } from "./lyrics-editor.ts";
+import { mountLyricsPreview } from "../lyrics/preview.ts";
 import { restoreSkins, skinsSnapshot } from "../skins/store.ts";
 import { chartSignal, EnvironmentRenderer } from "../render/environment.ts";
 import { envConfig } from "../ui/environment-setup.ts";
@@ -66,13 +68,14 @@ const AREAS: { id: AreaId; label: string; scoped?: boolean; hint: string }[] = [
   { id: "gameplay", label: "Playfield", hint: "Note skin, lanes, playfield size and position." },
   { id: "hud", label: "Effects & HUD", hint: "Hit effects, judgement and combo text, score panel." },
   { id: "environment", label: "Environment", hint: "Music-reactive light and motion behind the playfield." },
-  { id: "lyrics", label: "Lyrics", hint: "Mode, type, backdrop, colours, scrolling, sources." },
+  { id: "lyrics", label: "Lyrics", hint: "Styles, layouts, translations, colours, motion, sources." },
 ];
-type PreviewMode = "client" | "select" | "gameplay" | "results" | "boot";
+type PreviewMode = "client" | "select" | "gameplay" | "results" | "boot" | "lyrics";
 const PREVIEWS: { id: PreviewMode; label: string }[] = [
   { id: "client", label: "Client" },
   { id: "select", label: "Song select" },
   { id: "gameplay", label: "Gameplay" },
+  { id: "lyrics", label: "Lyrics" },
   { id: "results", label: "Results" },
   { id: "boot", label: "Startup" },
 ];
@@ -639,11 +642,28 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
 
   // Lyrics (settings).
   defs.push(
-    sSeg("lyrics", "lyricsMode", "Mode", "Classic, Karaoke, Cinema (fullscreen), Minimal, or Beat (experimental).", [["classic", "Classic"], ["karaoke", "Karaoke"], ["cinema", "Cinema"], ["minimal", "Minimal"], ["beat", "Beat"]]),
-    sSlider("lyrics", "lyricsSize", "Text size", "Size of the lyrics.", 0.01, mul),
-    sSeg("lyrics", "lyricsFont", "Typeface", "Title font (bold display) or interface font.", [["display", "Display"], ["ui", "Interface"]]),
-    sSeg("lyrics", "lyricsAlign", "Alignment", "Where lines sit.", [["left", "Left"], ["center", "Centre"]]),
-    sSlider("lyrics", "lyricsSpacing", "Line spacing", "Space between lines.", 0.01, mul),
+    sSeg("lyrics", "lyricsLayout", "Page layout", "Full: song panel and lyrics. Focus: lyrics alone, current line centred. Immersive: no interface (Esc to leave). Visualiser: immersive with beat and loudness visuals from Spotify's analysis (no audio is read).", [["full", "Full"], ["focus", "Focus"], ["immersive", "Immersive"], ["visualiser", "Visualiser"]]),
+    sSeg("lyrics", "lyricsEffects", "Backdrop effects", "Full: artwork light, particles and beat reaction. Reduced: still artwork light. Off: just the blurred artwork.", [["full", "Full"], ["reduced", "Reduced"], ["off", "Off"]]),
+    sSlider("lyrics", "lyricsSize", "Text size", "Size of the lyrics, on top of the style's size.", 0.01, mul),
+    sTog("lyrics", "lyricsTranslation", "Translations", "Show translations when the source has them (AMLL TTML DB often does)."),
+    {
+      id: "s.lyricsLang",
+      area: "lyrics",
+      label: "Translation language",
+      desc: "Language code to prefer (e.g. en, es, ja). Empty: the first one the source has.",
+      modified: () => ctx.settings.lyricsLang !== DEFAULT_SETTINGS.lyricsLang,
+      reset: () => editSettings("reset.lyricsLang", { lyricsLang: "" }),
+      build() {
+        const i = el("input", { type: "text", className: "sms-hex", placeholder: "auto", maxlength: "12", "aria-label": "Translation language" });
+        i.addEventListener("change", () => editSettings("s.lyricsLang", { lyricsLang: i.value.trim() }));
+        const { r, mark } = row(this, i);
+        return { el: r, sync: () => ((i.value = ctx.settings.lyricsLang), mark()) };
+      },
+    },
+    sTog("lyrics", "lyricsRoman", "Romanisation", "Show romanised lyrics when the source has them."),
+    sTog("lyrics", "lyricsBgVocals", "Background vocals", "Show backing vocals (smaller, under the line) when the source marks them."),
+    sSlider("lyrics", "lyricsOffsetMs", "Sync offset", "Shift the lyrics if they run early or late (also on the lyrics page: − / +).", 10, (v) => (v ? `${v > 0 ? "+" : ""}${v} ms` : "0 ms")),
+    sTog("lyrics", "lyricsPlayer", "Mini lyrics while listening", "A small two-line lyrics panel above the player bar (the ♪ button). Click it to open the lyrics page."),
     sSlider("lyrics", "lyricsInactive", "Inactive line opacity", "How visible lines other than the current one are.", 0.01, pct),
     sSeg("lyrics", "lyricsHighlight", "Highlight colour", "Colour of sung words and the active line sweep.", [["accent", "Accent"], ["album", "Album colour"], ["custom", "Custom"]]),
     {
@@ -783,6 +803,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
           renderNav();
           renderEditor();
           if ((a.id === "environment" || a.id === "skin") && mode !== "gameplay") setMode("gameplay"); // their controls only show in the gameplay preview
+          if (a.id === "lyrics" && mode !== "lyrics") setMode("lyrics");
         });
         return b;
       }),
@@ -837,6 +858,11 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
     const nodes: HTMLElement[] = [head];
     if (!query && a.scoped) nodes.push(scopeBar());
     if (!query && area === "presets") nodes.push(presetsView());
+    if (!query && area === "lyrics") {
+      const le = mountLyricsEditor({ settings: () => ctx.settings, edit: editSettings });
+      syncs.push(le.sync);
+      nodes.push(le.el, el("h3", { className: "sms-group" }, "Lyrics page and sources"));
+    }
     if (!query && area === "skin") {
       head.lastElementChild?.remove(); // the skin editor has its own resets
       nodes.push(skinEditor().el);
@@ -1178,6 +1204,12 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
       } catch (e) {
         host.append(el("p", { className: "sms-desc" }, `Preview unavailable: ${e instanceof Error ? e.message : String(e)}`));
       }
+    } else if (m === "lyrics") {
+      const host = el("div", { className: "sms-pv-lyrics" });
+      previewBox.append(host);
+      const p = mountLyricsPreview(host, ctx.settings);
+      updatePreview = (s) => p.update(s);
+      disposePreview = () => p.dispose();
     } else previewBox.append(mock(m));
   }
   for (const p of PREVIEWS) {

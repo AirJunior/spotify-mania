@@ -20,15 +20,35 @@
 export interface LyricWord {
   /** Start time (ms). */
   t: number;
+  /** End time (ms), when the source gives one (TTML). */
+  end?: number;
   /** Text including any trailing space. */
   text: string;
 }
 
+/** A secondary vocal (background vocals) attached to a line. */
+export interface LyricVocal {
+  t: number;
+  end?: number;
+  text: string;
+  words?: LyricWord[];
+}
+
 export interface LyricLine {
   t: number; // ms
+  /** End time (ms), when the source gives one (TTML). */
+  end?: number;
   text: string;
-  /** Real word timings (enhanced LRC); absent for line-synced lyrics. */
+  /** Real word timings (enhanced LRC, TTML); absent for line-synced lyrics. */
   words?: LyricWord[];
+  /** Singer id from the source (TTML ttm:agent), e.g. "v1", "v2". */
+  agent?: string;
+  /** Background vocals sung with this line (TTML x-bg). */
+  bg?: LyricVocal;
+  /** Translations from the source, by language. */
+  translations?: { lang: string; text: string }[];
+  /** Romanisation from the source. */
+  roman?: string;
 }
 
 export type SyncLevel = "word" | "line" | "none";
@@ -134,48 +154,118 @@ const decodeXml = (s: string) =>
     return ENTITIES[k] ?? "";
   });
 const xmlAttr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
-const SKIP_ROLES = new Set(["x-bg", "x-translation", "x-roman"]);
+/** Parses the spans of one <p> (or one x-bg span): words, plain text, and nested roles. */
+function parseSpans(body: string): { words: LyricWord[]; text: string; bg: LyricVocal | null; translations: { lang: string; text: string }[]; roman: string } {
+  const words: LyricWord[] = [];
+  let text = "";
+  let bg: LyricVocal | null = null;
+  const translations: { lang: string; text: string }[] = [];
+  let roman = "";
+  // Walk tokens; role spans (bg / translation / roman) are captured whole by depth.
+  const re = /<(\/?)span\b([^>]*?)(\/?)>|([^<]+)|<[^>]*>/g;
+  const stack: { role: string; start: number; attrs: string }[] = [];
+  let m: RegExpExecArray | null;
+  let roleDepth = 0;
+  while ((m = re.exec(body))) {
+    if (m[4] !== undefined) {
+      if (roleDepth) continue;
+      const chunk = decodeXml(m[4]);
+      text += chunk;
+      if (words.length) words[words.length - 1]!.text += chunk.replace(/\s+/g, " ");
+      continue;
+    }
+    if (m[2] === undefined) continue;
+    if (m[1] === "/") {
+      const top = stack.pop();
+      if (top?.role) {
+        roleDepth--;
+        if (!roleDepth) {
+          const inner = body.slice(top.start, m.index);
+          if (top.role === "x-bg") {
+            const sub = parseSpans(inner);
+            const timed = sub.words.filter((w) => w.text.trim());
+            const bt = ttmlTime(xmlAttr(top.attrs, "begin"));
+            const be = ttmlTime(xmlAttr(top.attrs, "end"));
+            const t0 = Number.isFinite(bt) ? bt : (timed[0]?.t ?? NaN);
+            const clean = sub.text.replace(/\s+/g, " ").trim().replace(/^\((.*)\)$/, "$1");
+            if (clean && Number.isFinite(t0)) bg = { t: t0, ...(Number.isFinite(be) ? { end: be } : {}), text: clean, ...(timed.length ? { words: timed.map((w, i) => (i === 0 ? { ...w, text: w.text.replace(/^\(/, "") } : i === timed.length - 1 ? { ...w, text: w.text.replace(/\)(\s*)$/, "$1") } : w)) } : {}) };
+            if (sub.translations.length) translations.push(...sub.translations);
+          } else {
+            const plain = decodeXml(inner.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+            if (plain && top.role === "x-translation") translations.push({ lang: xmlAttr(top.attrs, "xml:lang") ?? "", text: plain });
+            if (plain && top.role === "x-roman") roman = roman ? `${roman} ${plain}` : plain;
+          }
+        }
+      }
+      continue;
+    }
+    if (m[3] === "/") continue;
+    const role = xmlAttr(m[2], "ttm:role") ?? "";
+    const isRole = role === "x-bg" || role === "x-translation" || role === "x-roman";
+    if (roleDepth || isRole) {
+      stack.push({ role: !roleDepth && isRole ? role : "", start: re.lastIndex, attrs: m[2] });
+      if (!roleDepth && isRole) roleDepth = 1;
+      else if (roleDepth) {
+        // nested span inside a role span: track depth with an empty marker
+        stack[stack.length - 1]!.role = "";
+      }
+      continue;
+    }
+    stack.push({ role: "", start: re.lastIndex, attrs: m[2] });
+    const wt = ttmlTime(xmlAttr(m[2], "begin"));
+    const we = ttmlTime(xmlAttr(m[2], "end"));
+    if (Number.isFinite(wt)) words.push({ t: wt, ...(Number.isFinite(we) ? { end: we } : {}), text: "" });
+  }
+  return { words, text, bg, translations, roman };
+}
+
+/** Translations / romanisations given in the TTML head (Apple-style), keyed by line id. */
+function headLayers(xml: string): { tr: Map<string, { lang: string; text: string }[]>; ro: Map<string, string> } {
+  const tr = new Map<string, { lang: string; text: string }[]>();
+  const ro = new Map<string, string>();
+  for (const block of xml.matchAll(/<(translation|transliteration)\b([^>]*)>([\s\S]*?)<\/\1>/g)) {
+    const lang = xmlAttr(block[2]!, "xml:lang") ?? "";
+    for (const t of block[3]!.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)) {
+      const key = xmlAttr(t[1]!, "for");
+      const text = decodeXml(t[2]!.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+      if (!key || !text) continue;
+      if (block[1] === "translation") tr.set(key, [...(tr.get(key) ?? []), { lang, text }]);
+      else ro.set(key, text);
+    }
+  }
+  return { tr, ro };
+}
 
 /**
- * Parses TTML lyrics: one line per <p>, one word (or syllable) per timed <span>.
- * Background vocals, translations and romanisation are left out, so the words
- * are the main vocal line in order. Text between spans (spaces) joins the
- * previous word.
+ * Parses TTML lyrics: one line per <p>, one word (or syllable) per timed
+ * <span>, with each word's end time. Keeps what the source provides:
+ * background vocals (x-bg), the singer (ttm:agent), translations and
+ * romanisation (inline roles or the Apple-style head). Nothing is invented.
  */
 export function parseTtml(xml: string): LyricLine[] {
   const out: LyricLine[] = [];
+  const head = headLayers(xml);
+  // A lone <span> between </p> and <p> isn't a line; only <p> elements count.
   for (const pm of xml.matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/g)) {
     const t = ttmlTime(xmlAttr(pm[1]!, "begin"));
     if (!Number.isFinite(t)) continue;
-    const words: LyricWord[] = [];
-    let text = "";
-    let skip = 0;
-    const stack: boolean[] = [];
-    for (const tok of pm[2]!.matchAll(/<(\/?)span\b([^>]*?)(\/?)>|([^<]+)|<[^>]*>/g)) {
-      if (tok[4] !== undefined) {
-        if (skip) continue;
-        const chunk = decodeXml(tok[4]);
-        text += chunk;
-        if (words.length) words[words.length - 1]!.text += chunk.replace(/\s+/g, " ");
-        continue;
-      }
-      if (tok[2] === undefined) continue; // other tags
-      if (tok[1] === "/") {
-        if (stack.pop()) skip--;
-        continue;
-      }
-      if (tok[3] === "/") continue;
-      const skipped = skip > 0 || SKIP_ROLES.has(xmlAttr(tok[2], "ttm:role") ?? "");
-      stack.push(skipped);
-      if (skipped) {
-        skip++;
-        continue;
-      }
-      const wt = ttmlTime(xmlAttr(tok[2], "begin"));
-      if (Number.isFinite(wt)) words.push({ t: wt, text: "" });
-    }
-    const timed = words.filter((w) => w.text.trim());
-    out.push({ t, text: text.replace(/\s+/g, " ").trim(), ...(timed.length ? { words: timed } : {}) });
+    const e = ttmlTime(xmlAttr(pm[1]!, "end"));
+    const agent = xmlAttr(pm[1]!, "ttm:agent");
+    const key = xmlAttr(pm[1]!, "itunes:key");
+    const p = parseSpans(pm[2]!);
+    const timed = p.words.filter((w) => w.text.trim());
+    const translations = [...p.translations, ...(key ? (head.tr.get(key) ?? []) : [])];
+    const roman = p.roman || (key ? (head.ro.get(key) ?? "") : "");
+    out.push({
+      t,
+      ...(Number.isFinite(e) ? { end: e } : {}),
+      text: p.text.replace(/\s+/g, " ").trim(),
+      ...(timed.length ? { words: timed } : {}),
+      ...(agent ? { agent } : {}),
+      ...(p.bg ? { bg: p.bg } : {}),
+      ...(translations.length ? { translations } : {}),
+      ...(roman ? { roman } : {}),
+    });
   }
   return out.sort((a, b) => a.t - b.t);
 }
@@ -235,10 +325,32 @@ function fromLrclib(r: LrcRecord): Lyrics {
   return { synced, plain: r.plainLyrics ? r.plainLyrics.split(/\r?\n/) : null, instrumental: r.instrumental === true, sync: syncOf(synced), provider: "LRCLIB" };
 }
 
+/** Version markers that change the lyrics or their timing (remasters don't). */
+const VERSION_TAGS: [string, RegExp][] = [
+  ["live", /\blive\b|\bunplugged\b/],
+  ["remix", /\bremix\b|\b[a-z]+ mix\b|\bmix\)/],
+  ["acoustic", /\bacoustic\b/],
+  ["instrumental", /\binstrumental\b|\bkaraoke\b|\boff vocal\b/],
+  ["demo", /\bdemo\b/],
+  ["speed", /\bsped up\b|\bslowed\b|\bnightcore\b|\breverb\b/],
+  ["cover", /\bcover\b/],
+];
+/** Which version markers a title carries ("Song - Live at Wembley" → {live}). */
+export function versionTags(title: string): Set<string> {
+  const t = title.toLowerCase();
+  return new Set(VERSION_TAGS.filter(([, re]) => re.test(t)).map(([k]) => k));
+}
+
 /** Does a search result really belong to this song? (Missing fields aren't held against it.) */
 export function lrclibMatches(r: LrcRecord, q: LyricsQuery): boolean {
   const target = (q.durationMs ?? 0) / 1000;
   if (target && r.duration && Math.abs(r.duration - target) > 3) return false;
+  // A live / remix / acoustic … version must match the version playing (and the other way round).
+  if (r.trackName) {
+    const a = versionTags(r.trackName);
+    const b = versionTags(q.title);
+    if (a.size !== b.size || [...a].some((x) => !b.has(x))) return false;
+  }
   if (r.trackName) {
     const a = norm(cleanTitle(r.trackName));
     const b = norm(cleanTitle(q.title));
@@ -288,7 +400,7 @@ export interface FetchLyricsOptions {
 export const DEFAULT_ORDER: ProviderId[] = ["amll", "spotify", "lrclib"];
 export type LyricsResult = Lyrics | null;
 const memo = new Map<string, Promise<LyricsResult>>();
-const STORE_KEY = "spotify-mania:lyrics-cache";
+const STORE_KEY = "spotify-mania:lyrics-cache-v2";
 const MAX_STORED = 60;
 const FOUND_TTL = 30 * 24 * 3600_000;
 const MISSING_TTL = 24 * 3600_000;
@@ -358,6 +470,11 @@ export function fetchLyrics(q: LyricsQuery, fetchFn: Fetch = fetch, opts: FetchL
       if (!got) continue;
       if (!best || rank(got) > rank(best)) best = got;
       if (got.sync !== "none") break; // timed lyrics found; unsynced ones keep looking for better
+    }
+    try {
+      globalThis.localStorage?.removeItem("spotify-mania:lyrics-cache"); // the old cache (before v2)
+    } catch {
+      /* ignore */
     }
     // Don't cache "nothing" when every provider failed (offline): try again next time.
     if (best || failures < order.length) writeStore(key, best);

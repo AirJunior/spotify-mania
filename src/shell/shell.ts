@@ -5,7 +5,7 @@
 import type { ChartLibrary, ChartRecord } from "../charts/chart-library.ts";
 import { bindContextMenu, closeContextMenu, copy, openContextMenu, setMenusEnabled } from "../ui/context-menu.ts";
 import { UPDATE_NOTICE_EVENT, checkForUpdate, skipVersion, type UpdateNoticeDetail } from "../integration/update-check.ts";
-import { CHANGELOG_URL, REPO_URL } from "../app/version.ts";
+import { APP_VERSION, CHANGELOG_URL, REPO_URL } from "../app/version.ts";
 import { getSettings } from "../settings/settings.ts";
 import { collectionMenu } from "./menus.ts";
 import { album as catalogAlbum, artist as catalogArtist } from "../integration/spicetify/catalog.ts";
@@ -80,6 +80,12 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
     if (themed) window.dispatchEvent(new CustomEvent("smania:set-mode", { detail: "regular" }));
     else d.history?.push?.("/");
   });
+  // The folder this was installed from (written by scripts/install.mjs), so the command works from any folder.
+  const installedFrom = () => {
+    const p = (globalThis as { __SMANIA_SOURCE?: unknown }).__SMANIA_SOURCE;
+    return typeof p === "string" && p && !/["\r\n]/.test(p) ? p : null;
+  };
+  const updateCommand = () => (installedFrom() ? `npm run update --prefix "${installedFrom()}"` : "npm run update");
   // Update notice (sidebar; the sidebar is hidden during gameplay, so it never interrupts a run).
   const updateBtn = el("button", { type: "button", className: "sm-update", hidden: true, title: "A newer version of Spotify Mania is available" });
   let updateVersion = "";
@@ -97,9 +103,13 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
   window.addEventListener(UPDATE_NOTICE_EVENT, onUpdateNotice);
   updateBtn.addEventListener("click", () => {
     const r = updateBtn.getBoundingClientRect();
+    const from = installedFrom();
     openContextMenu(r.right + 6, r.top, [
+      // Info line: versions, and where the command runs (a disabled item shows its reason underneath).
+      { label: `v${APP_VERSION} → v${updateVersion}${updatePreview ? " (preview)" : ""}`, icon: "↑", disabled: from ? `Installed from ${from}. The copied command works in any terminal; then Spotify restarts by itself.` : "Paste the command in a terminal opened in your spotify-mania folder (where you cloned it), not your user folder." },
+      "-",
       { label: `What's new in ${updateVersion}`, icon: "✦", action: () => window.open(CHANGELOG_URL, "_blank", "noopener") },
-      { label: "Copy update command", icon: "⧉", hint: "npm run update", action: async () => ctx.toast((await copy("npm run update")) ? "Copied: run it in your spotify-mania folder" : "Run: npm run update (in your spotify-mania folder)") },
+      { label: "Copy update command", icon: "⧉", hint: from ? "any folder" : "in your folder", action: async () => ctx.toast((await copy(updateCommand())) ? (installedFrom() ? "Copied: paste it into a terminal and press Enter" : "Copied: run it in your spotify-mania folder") : `Run: ${updateCommand()}`) },
       { label: "How to update", icon: "?", action: () => window.open(`${REPO_URL}#updating`, "_blank", "noopener") },
       "-",
       { label: "Remind me later", icon: "◷", action: () => (updateBtn.hidden = true) },

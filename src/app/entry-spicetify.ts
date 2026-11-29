@@ -13,7 +13,9 @@ import { SpotifyPlaylistEditor } from "../integration/spicetify/playlist-edit.ts
 import { spotifyPreviewEnv, wireSpotifyPreviewStops } from "../integration/spicetify/preview-source.ts";
 import { probeAudioAnalysis, startLiveMonitor, staticChecks, trackSnapshot } from "../integration/spicetify/probe.ts";
 import { getPreviewPlayer } from "../preview/preview-player.ts";
-import { mountLyricsView } from "../shell/lyrics-view.ts";
+import { mountLyrics } from "../lyrics/mount.ts";
+import { restoredCount, startDurableStorage } from "../platform/durable.ts";
+import { reloadSettings } from "../settings/settings.ts";
 import { mountShell } from "../shell/shell.ts";
 import { bindPreciseRanges } from "../ui/precise-range.ts";
 import type { EnvironmentProbe, NowPlayingSource } from "../ui/game-app.ts";
@@ -56,6 +58,22 @@ function AppShell(): unknown {
     installErrorCollector();
     root.classList.add("is-spotify");
     bindPreciseRanges(root.ownerDocument);
+    // Settings come back first if Spotify wiped localStorage (platform/durable.ts); then the shell mounts.
+    let dispose: (() => void) | null = null;
+    let cancelled = false;
+    void startDurableStorage().then(() => {
+      if (restoredCount() > 0) reloadSettings();
+      if (!cancelled) dispose = mount(root);
+    });
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, []);
+  return React.createElement("div", { ref, className: "smania-root" });
+}
+
+function mount(root: HTMLElement): () => void {
     const preview = getPreviewPlayer(spotifyPreviewEnv);
     wireSpotifyPreviewStops(preview);
     return mountShell(root, {
@@ -70,13 +88,11 @@ function AppShell(): unknown {
         environment,
         spotifyAnalysis,
         lyrics: (host, source) => {
-          const view = mountLyricsView(host, source, "compact");
+          const view = mountLyrics(host, source, { variant: "game" });
           return () => view.dispose();
         },
       },
     });
-  }, []);
-  return React.createElement("div", { ref, className: "smania-root" });
 }
 
 export default function render(): unknown {

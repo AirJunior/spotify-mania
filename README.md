@@ -48,6 +48,7 @@
 - 🎚️ **Precise sliders**: scroll, Shift-drag or double-click to type a value
 
 ### Coming next (in main, not yet released)
+- 🎤 **Lyrics remaster**: word-by-word karaoke with background vocals, duets, translations and romanisation; 8 styles plus your own; Focus, Immersive and Visualiser layouts; mini lyrics above the player
 - 🎨 **Skin Studio**: 12 skin presets and your own skins (note and receptor shapes, fills, glow, images, hit effects, colours), **hit sounds** (built-in or your own), a playable preview, import/export
 
 ### New in 0.2.0
@@ -108,44 +109,56 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 
 ### Rhythm gameplay
 - 4 lanes, taps and **hold notes**
-- Judgements: Perfect / Great / Good / Miss<br>(±25 / 55 / 95 ms, adjustable)
+- Perfect / Great / Good / Miss (±25 / 55 / 95 ms, adjustable)
 - Score out of 1,000,000, combo, accuracy, grades **SS → D**
-- Synced to Spotify's playback: pause either and both pause
-- Pause menu with volume, note speed, visual offset, effects, lyrics, now-playing size, and a shortcut to the Studio
-- A resume countdown after pausing (also for Spotify-synced runs) and a live scoreboard of your score against your personal best
-- Practice mode at 0.5×, 0.75×, 1× (no music)
-- **Mods** (song select → Mods, or <kbd>F1</kbd>): 15 mods in four kinds. **Chart:** Double Trouble, Hold Hunter, Mirror, Shuffle. **Runtime:** Switcheroo, Hyper, Fade, Stealth, Sudden, Chaos. **Scoring:** Precision, Sudden Death, Perfect, No Fail. **Cosmetic:** Flash. Each has settings, there are presets and a seed, and mods that change the rules get their own records
-- **Playlist marathon**: play a playlist, album or Local charts as one run. Scores add up, the combo carries over from song to song as a *chain*, and songs without charts are generated as you go
-- **Playlist Architect** (sidebar → Architect, or *Arrange…* on a playlist): re-orders a playlist along an energy curve you draw, or for smooth flow, discovery, party, chill or a coherent shuffle. It has constraints, a before/after flow timeline, and saves as a new playlist or reorders in place with a snapshot to restore\*
-- **Ghost rival**: race a recorded run of the same chart (your best recorded run, your previous attempt, or any of the last few), with marks where it pressed, a live score gap and a comparison on the results screen\*
-- **Performance analytics**: a timing graph, a section breakdown and accuracy over attempts on the results screen; *Stats for this chart* in song select; a *Progress* page with totals, play time, recent form and timing drift\*
-- **Achievements** (sidebar → Progress): 23 local achievements for milestones, skill, charts and variety, with visible progress. Some unlock cosmetics already in the app: the Diamonds and Neon skins, the Spectrum, Horizon and Aurora environments, and the Sunset Synth, Arcade Rainbow and Showtime presets\*
-- **Share codes** for generated charts: a short code (`SM1-…`) rebuilds the exact chart on someone else's spotify!mania, with no files to send
-- **Personal bests** per chart and difficulty: best score with its accuracy, combo and grade, best accuracy and combo, play count and recent history. Results show the previous best and the improvement (or the gap)\*
+- Synced to Spotify: pause either and both pause
+- Pause menu (volume, speed, offsets, effects, lyrics) with a resume countdown
+- Live scoreboard against your personal best
+- Practice at 0.5×, 0.75× or 1×
 
 </td><td width="33%" valign="top">
 
+### Challenge
+- **Mods** (<kbd>F1</kbd>): 15 mods, from Mirror and Hold Hunter to Stealth, Chaos and Sudden Death. Each has settings and presets, and mods that change the rules keep their own records
+- **Playlist marathon**: a whole playlist as one run, with the combo carrying over\*
+- **Ghost rival**: race a recorded run, with a live score gap\*
+- **Share codes**: `SM1-…` rebuilds the exact chart for a friend
+
+</td><td width="33%" valign="top">
+
+### Progress
+- **Personal bests** per chart and difficulty, with history\*
+- **Performance analytics**: timing graph, sections, accuracy over attempts\*
+- **Achievements**: 23 of them, some unlocking skins, environments and presets\*
+
+</td></tr>
+<tr><td width="33%" valign="top">
+
 ### Spotify client
-- Sidebar with your playlists and a Local charts shortcut (drag its edge to resize)
-- **Random song**: the dice button (or F2) in song select; double-click a playlist, album or Liked Songs to start a random song from it
-- **Home** with the song on air, shortcuts, recent plays and fresh charts; **search** (play any song without saving it); **library** with Local charts and Liked Songs up front, filters, sort, grid/list and a Play-in-Mania button on every playlist and album
-- Liked Songs, playlists (loads every page, capped at 10,000 songs)\*, albums (up to 100 tracks), artists
-- Queue page and a full player bar; drag to reorder songs you queued\*
-- Right-click menus everywhere (play next, add to queue or playlist, rename and duplicate your playlists, copy links), Ctrl/Shift multi-select and drag to reorder your own playlists\*. Each can be switched off in Settings → Interface
-- Precise sliders: scroll, Shift-drag, or double-click to type a value
-- Song previews (Spotify's own 30 s clips): on hover in track lists, and for the **selected** song in song select
-- Plays songs inside their playlist or album\*
+- Home, search, library, Liked Songs, playlists, albums, artists and queue
+- A full player bar (artists link to their pages)
+- Playlist headers like Spotify's: owner, saves, songs, total time, description\*
+- Right-click menus, multi-select, drag to reorder the queue and your playlists\*
+- **Playlist Architect**: reorder a playlist along an energy curve you draw\*
+- Song previews on hover, random song, precise sliders
 - One-click **Classic Spotify** switch
 
 </td><td width="33%" valign="top">
 
+### Lyrics
+- Word-by-word karaoke from AMLL TTML DB, line timing from Spotify or LRCLIB
+- Background vocals, duets, translations and romanisation when the source has them\*
+- 8 styles (Cinematic, Karaoke, Neon, Typewriter, Floating, Wave, Retro, Minimal), plus your own
+- Full, Focus, Immersive and Visualiser layouts over an artwork-coloured backdrop\*
+- Mini lyrics above the player; click a line to seek\*
+
+</td><td width="33%" valign="top">
+
 ### Make it yours
-- **Customization Studio**: themes, 31 colour tokens, fonts, interface shape, backgrounds, per-screen overrides, presets you can update in place, undo/redo, and a live gameplay preview drawn by the game renderer
-- **Six note skins**: Bars, Classic Arrows, Circles, Diamonds, Minimal, Neon
-- **Lyrics** page with five modes, including fullscreen Cinema
-- Music-reactive accents and album-colour glow
-- **Music-reactive gameplay environment** behind the playfield: Glow, Spectrum, Horizon or Aurora, in the album's colours*
-- Animated **startup screen**\*
+- **Customization Studio**: themes, 31 colour tokens, fonts, backgrounds, per-screen overrides, presets and undo/redo
+- **Skin Studio**: 12 skin presets and your own (shapes, fills, glow, images, hit effects), plus **hit sounds**\*
+- **Music-reactive environment** behind the playfield: Glow, Spectrum, Horizon or Aurora\*
+- Album-colour glow and an animated **startup screen**\*
 
 </td></tr>
 </table>
@@ -166,9 +179,9 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 
 <p align="center">
   <img src="docs/assets/screenshots/results.png" alt="Results: grade, score, accuracy, judgement breakdown and a suggested timing offset" width="49%">
-  <img src="docs/assets/screenshots/lyrics-karaoke.png" alt="Lyrics in Karaoke mode with the active line sweeping in the accent colour" width="49%">
+  <img src="docs/assets/screenshots/lyrics-karaoke.png" alt="Lyrics page: word-by-word karaoke, the current word filling as it's sung, beside the song panel" width="49%">
 </p>
-<p align="center"><sub><b>Results</b>, with a suggested timing fix · <b>Lyrics</b> in Karaoke mode</sub></p>
+<p align="center"><sub><b>Results</b>, with a suggested timing fix · <b>Lyrics</b>: word-by-word karaoke</sub></p>
 
 <p align="center">
   <img src="docs/assets/screenshots/studio-colours.png" alt="Customization Studio colours area with the live Song select preview and readability checks" width="49%">
@@ -177,17 +190,18 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 <p align="center"><sub><b>Customization Studio</b>, colour tokens with live preview · <b>Note skins</b>, as drawn by the game's renderer</sub></p>
 
 <details>
-<summary><b>More screenshots</b>: home, library, personal bests, song select, Studio preview, search, pause menu, cinema lyrics, presets, startup screen, effects</summary>
+<summary><b>More screenshots</b>: Skin Studio, lyrics layouts, home, library, personal bests, song select, Studio preview, search, pause menu, presets, startup screen, effects</summary>
 <br>
 
 | | |
 |:--:|:--:|
+| <img src="docs/assets/screenshots/skin-studio.png" alt="Skin Studio" width="100%"><br><sub>Skin Studio: presets, your skins, part editors, playable preview</sub> | <img src="docs/assets/screenshots/lyrics-visualiser.png" alt="Lyrics visualiser layout" width="100%"><br><sub>Lyrics: Visualiser layout, Neon style</sub> |
 | <img src="docs/assets/screenshots/client-home.png" alt="Home page" width="100%"><br><sub>Home: on air, shortcuts, recent plays</sub> | <img src="docs/assets/screenshots/library.png" alt="Library page" width="100%"><br><sub>Library: Local charts and Liked Songs up front</sub> |
 | <img src="docs/assets/screenshots/personal-best.png" alt="Results with a new personal best" width="100%"><br><sub>Results: new personal best, previous best and improvement</sub> | <img src="docs/assets/screenshots/personal-best-select.png" alt="Song select showing the personal best of the selected difficulty" width="100%"><br><sub>Song select: personal best and grade per difficulty</sub> |
 | <img src="docs/assets/screenshots/song-select.png" alt="Song select on a playlist" width="100%"><br><sub>Song select on a playlist (opened with Play in Mania)</sub> | <img src="docs/assets/screenshots/studio-preview.png" alt="Studio gameplay preview" width="100%"><br><sub>Studio: live gameplay preview (real renderer)</sub> |
 | <img src="docs/assets/screenshots/search.png" alt="Search results" width="100%"><br><sub>Search</sub> | |
-| <img src="docs/assets/screenshots/pause-menu.png" alt="Pause menu with options" width="100%"><br><sub>Pause menu with options</sub> | <img src="docs/assets/screenshots/lyrics-cinema.png" alt="Cinema lyrics" width="100%"><br><sub>Lyrics: Cinema mode</sub> |
-| <img src="docs/assets/screenshots/studio-presets.png" alt="Studio presets" width="100%"><br><sub>Studio: presets</sub> | <img src="docs/assets/screenshots/studio-lyrics.png" alt="Studio lyrics settings" width="100%"><br><sub>Studio: lyrics settings</sub> |
+| <img src="docs/assets/screenshots/pause-menu.png" alt="Pause menu with options" width="100%"><br><sub>Pause menu with options</sub> | <img src="docs/assets/screenshots/lyrics-cinema.png" alt="Cinema lyrics" width="100%"><br><sub>Lyrics: Immersive layout, Cinematic style</sub> |
+| <img src="docs/assets/screenshots/studio-presets.png" alt="Studio presets" width="100%"><br><sub>Studio: presets</sub> | <img src="docs/assets/screenshots/studio-lyrics.png" alt="Studio lyrics settings" width="100%"><br><sub>Studio: lyric styles with a live preview</sub> |
 | <img src="docs/assets/screenshots/startup-screen.png" alt="Startup screen" width="100%"><br><sub>Startup screen (paused mid-animation)</sub> | <img src="docs/assets/screenshots/gameplay-feedback.png" alt="Gameplay feedback examples" width="100%"><br><sub>Hit, miss, combo and judgement effects (renderer)</sub> |
 
 </details>
@@ -261,11 +275,14 @@ Spotify restarts, shows the **spotify!mania startup screen** and opens the spoti
 
 ### Updating
 
-No reinstall needed. Your charts, personal bests and settings are kept. In your spotify-mania folder:
+No reinstall needed. Your charts, personal bests and settings are kept. Open a terminal **in the spotify-mania folder you cloned** (not your user folder) and run:
 
 ```powershell
+cd spotify-mania
 npm run update
 ```
+
+(`cd` to wherever you cloned it. Running it elsewhere gives `Could not read package.json`.) Easier: in the app's **Update available** notice, choose *Copy update command*. It includes your folder (`npm run update --prefix "…"`), so it works from any terminal.
 
 That runs `git pull`, `npm install`, the build, the install into Spicetify and `spicetify apply`. If the `spicetify` command isn't found from there, it tells you to run `spicetify apply` yourself. Doing it by hand is the same five steps: `git pull`, `npm install`, `npm run build`, `npm run install-app`, `spicetify apply`. If you downloaded a zip rather than cloning with git, download the new version and run those steps after `git pull`.
 

@@ -5,6 +5,7 @@
 import { emptySelection, sanitizeSelection, type ModSelection } from "../core/mods/registry.ts";
 import { DEFAULT_WINDOWS, validateWindows, type JudgementWindows } from "../core/judgement/judgement.ts";
 import { DEFAULT_SKIN, SKIN_IDS } from "../render/skins/index.ts";
+import { DEFAULT_STYLE, STYLE_IDS, defaultCustom, sanitizeStyle, type LyricStyle, type StyleId } from "../lyrics/styles.ts";
 
 export type EffectsLevel = "full" | "reduced" | "off";
 /** off · only while Spotify is paused · always (plays over music). */
@@ -113,10 +114,25 @@ export interface Settings {
   /** Time-synced lyrics (LRCLIB) beside the playfield during Spotify-synced runs. */
   showLyricsInGame: boolean;
   // Lyrics page
-  lyricsMode: "classic" | "karaoke" | "cinema" | "minimal" | "beat";
+  /** Lyric style (typography, layout and motion; see lyrics/styles.ts). */
+  lyricsStyle: StyleId;
+  /** Your own style (used when lyricsStyle is "custom"). */
+  lyricsCustom: LyricStyle;
+  /** Page layout: everything, focus on the current line, immersive (no interface), or with the visualiser. */
+  lyricsLayout: "full" | "focus" | "immersive" | "visualiser";
+  /** Show translations / romanisation / background vocals when the source has them. */
+  lyricsTranslation: boolean;
+  /** Preferred translation language ("" = the first one the source has). */
+  lyricsLang: string;
+  lyricsRoman: boolean;
+  lyricsBgVocals: boolean;
+  /** Shifts lyrics timing (ms; positive = lyrics later). */
+  lyricsOffsetMs: number;
+  /** Backdrop effects: artwork light, particles and beat reaction. */
+  lyricsEffects: "full" | "reduced" | "off";
+  /** Small lyrics panel above the player bar while listening. */
+  lyricsPlayer: boolean;
   lyricsSize: number;
-  lyricsAlign: "left" | "center";
-  lyricsFont: "display" | "ui";
   lyricsBlur: number;
   lyricsDim: number;
   /** Animation intensity (0 = still). */
@@ -124,7 +140,6 @@ export interface Settings {
   lyricsScroll: "smooth" | "instant";
   /** Seconds after manual scrolling before following again (0 = until you press "Back to current line"). */
   lyricsResume: number;
-  lyricsSpacing: number;
   lyricsHighlight: "accent" | "album" | "custom";
   lyricsColor: string;
   lyricsInactive: number;
@@ -222,16 +237,22 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   hoverPreviews: "always",
   previewVolume: 0.5,
   showLyricsInGame: true,
-  lyricsMode: "karaoke",
+  lyricsStyle: DEFAULT_STYLE,
+  lyricsCustom: defaultCustom(),
+  lyricsLayout: "full",
+  lyricsTranslation: true,
+  lyricsLang: "",
+  lyricsRoman: false,
+  lyricsBgVocals: true,
+  lyricsOffsetMs: 0,
+  lyricsEffects: "full",
+  lyricsPlayer: true,
   lyricsSize: 1,
-  lyricsAlign: "left",
-  lyricsFont: "display",
   lyricsBlur: 70,
   lyricsDim: 0.55,
   lyricsMotion: 1,
   lyricsScroll: "smooth",
   lyricsResume: 5,
-  lyricsSpacing: 1,
   lyricsHighlight: "accent",
   lyricsColor: "#ffb43d",
   lyricsInactive: 0.35,
@@ -288,7 +309,7 @@ export const LIMITS = {
   lyricsDim: [0, 0.95],
   lyricsMotion: [0, 1],
   lyricsResume: [0, 15],
-  lyricsSpacing: [0.6, 2],
+  lyricsOffsetMs: [-3000, 3000],
   lyricsInactive: [0.1, 0.8],
   backgroundIntensity: [0, 1],
   uiScale: [0.8, 1.3],
@@ -306,7 +327,7 @@ export const CATEGORIES: Record<string, (keyof Settings)[]> = {
   music: ["hoverPreviews", "previewVolume", "showLyricsInGame"],
   general: ["updateCheck"],
   interface: ["uiMenus", "uiHoverActions", "uiRowInfo", "uiCompactRows", "uiMultiSelect", "uiDoubleClick", "uiTooltips", "uiDragDrop", "uiMenuCopy", "uiMenuPlaylists", "uiMenuLiked", "uiMenuArchitect"],
-  lyrics: ["lyricsMode", "lyricsSize", "lyricsAlign", "lyricsFont", "lyricsBlur", "lyricsDim", "lyricsMotion", "lyricsScroll", "lyricsResume", "lyricsSpacing", "lyricsHighlight", "lyricsColor", "lyricsInactive", "lyricsArtwork", "lyricsFullscreen", "lyricsProviders"],
+  lyrics: ["lyricsStyle", "lyricsCustom", "lyricsLayout", "lyricsTranslation", "lyricsLang", "lyricsRoman", "lyricsBgVocals", "lyricsOffsetMs", "lyricsEffects", "lyricsPlayer", "lyricsSize", "lyricsBlur", "lyricsDim", "lyricsMotion", "lyricsScroll", "lyricsResume", "lyricsHighlight", "lyricsColor", "lyricsInactive", "lyricsArtwork", "lyricsFullscreen", "lyricsProviders"],
 };
 
 /** Keys that cannot be lane bindings (they drive menus/pause). */
@@ -404,16 +425,23 @@ export function sanitizeSettings(raw: unknown): Settings {
     marathonLength: [0, 5, 10, 20].includes(r.marathonLength as number) ? (r.marathonLength as number) : d.marathonLength,
     marathonShuffle: bool(r.marathonShuffle, d.marathonShuffle),
     chartStyle: oneOf(r.chartStyle, ["balanced", "rhythm", "melodic", "technical", "flow"] as const, d.chartStyle),
-    lyricsMode: oneOf(r.lyricsMode, ["classic", "karaoke", "cinema", "minimal", "beat"] as const, d.lyricsMode),
+    // Before the remaster: lyricsMode (classic / karaoke / cinema / minimal / beat) maps onto a style and layout.
+    lyricsStyle: oneOf(r.lyricsStyle, STYLE_IDS, ({ classic: "karaoke", karaoke: "karaoke", cinema: "cinematic", minimal: "minimal", beat: "neon" } as Record<string, StyleId>)[String((r as Record<string, unknown>)["lyricsMode"])] ?? d.lyricsStyle),
+    lyricsCustom: sanitizeStyle(r.lyricsCustom, d.lyricsCustom),
+    lyricsLayout: oneOf(r.lyricsLayout, ["full", "focus", "immersive", "visualiser"] as const, ({ cinema: "immersive", beat: "visualiser" } as Record<string, Settings["lyricsLayout"]>)[String((r as Record<string, unknown>)["lyricsMode"])] ?? d.lyricsLayout),
+    lyricsTranslation: bool(r.lyricsTranslation, d.lyricsTranslation),
+    lyricsLang: typeof r.lyricsLang === "string" && /^[a-z]{0,3}(-[a-z0-9]{1,8})?$/i.test(r.lyricsLang) ? r.lyricsLang : d.lyricsLang,
+    lyricsRoman: bool(r.lyricsRoman, d.lyricsRoman),
+    lyricsBgVocals: bool(r.lyricsBgVocals, d.lyricsBgVocals),
+    lyricsOffsetMs: Math.round(clamp(r.lyricsOffsetMs, LIMITS.lyricsOffsetMs, d.lyricsOffsetMs) / 10) * 10,
+    lyricsEffects: oneOf(r.lyricsEffects, ["full", "reduced", "off"] as const, d.lyricsEffects),
+    lyricsPlayer: bool(r.lyricsPlayer, d.lyricsPlayer),
     lyricsSize: clamp(r.lyricsSize, LIMITS.lyricsSize, d.lyricsSize),
-    lyricsAlign: oneOf(r.lyricsAlign, ["left", "center"] as const, d.lyricsAlign),
-    lyricsFont: oneOf(r.lyricsFont, ["display", "ui"] as const, d.lyricsFont),
     lyricsBlur: clamp(r.lyricsBlur, LIMITS.lyricsBlur, d.lyricsBlur),
     lyricsDim: clamp(r.lyricsDim, LIMITS.lyricsDim, d.lyricsDim),
     lyricsMotion: clamp(r.lyricsMotion, LIMITS.lyricsMotion, d.lyricsMotion),
     lyricsScroll: oneOf(r.lyricsScroll, ["smooth", "instant"] as const, d.lyricsScroll),
     lyricsResume: Math.round(clamp(r.lyricsResume, LIMITS.lyricsResume, d.lyricsResume)),
-    lyricsSpacing: clamp(r.lyricsSpacing, LIMITS.lyricsSpacing, d.lyricsSpacing),
     lyricsHighlight: oneOf(r.lyricsHighlight, ["accent", "album", "custom"] as const, d.lyricsHighlight),
     lyricsColor: typeof r.lyricsColor === "string" && /^#[0-9a-fA-F]{6}$/.test(r.lyricsColor) ? r.lyricsColor.toLowerCase() : d.lyricsColor,
     lyricsInactive: clamp(r.lyricsInactive, LIMITS.lyricsInactive, d.lyricsInactive),
@@ -542,6 +570,11 @@ export function saveSettings(s: Settings, store: KeyValueStore = browserStore): 
 
 let live: Settings | null = null;
 const listeners = new Set<(s: Settings) => void>();
+
+/** Forget the in-memory copy (after stored settings were restored from the durable backup). */
+export function reloadSettings(): void {
+  live = null;
+}
 
 export function getSettings(store?: KeyValueStore): Settings {
   return (live ??= loadSettings(store));

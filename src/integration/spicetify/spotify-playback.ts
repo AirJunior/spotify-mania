@@ -26,6 +26,10 @@ export function trackFromState(state: unknown): TrackInfo | null {
   const artists = Array.isArray(item["artists"])
     ? (item["artists"] as unknown[]).map((a) => (isRec(a) ? str(a["name"]) : "")).filter(Boolean).join(", ")
     : str(meta["artist_name"]);
+  const artistList = Array.isArray(item["artists"])
+    ? (item["artists"] as unknown[]).map((a) => (isRec(a) ? { name: str(a["name"]), uri: str(a["uri"]) } : null)).filter((a): a is { name: string; uri: string } => !!a && !!a.name)
+    : [];
+  const albumUri = isRec(item["album"]) ? str((item["album"] as Rec)["uri"]) : "";
   const album = isRec(item["album"]) ? str((item["album"] as Rec)["name"]) : str(meta["album_title"]);
   const images = Array.isArray(item["images"]) ? (item["images"] as unknown[]) : [];
   const art =
@@ -45,6 +49,8 @@ export function trackFromState(state: unknown): TrackInfo | null {
     title: str(item["name"]) || str(meta["title"]) || "Unknown track",
     artists: artists || "Unknown artist",
     album: album || null,
+    ...(artistList.length ? { artistList } : {}),
+    ...(albumUri ? { albumUri } : {}),
     artUrl: art,
     durationMs,
     isLocal: item["isLocal"] === true || uri.startsWith("spotify:local:"),
