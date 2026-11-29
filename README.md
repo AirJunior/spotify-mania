@@ -40,16 +40,19 @@
 
 ---
 
-## ✦ New in 0.3.0
+## ✦ New in 0.4.0
 
-- 🧭 **Playlist Architect**: reorder a playlist along an energy curve you draw, or for smooth flow, discovery, party or chill, with a before/after flow timeline and snapshots to undo\*
-- 🎛️ **Mod framework**: 15 mods (Double Trouble, Hold Hunter, Switcheroo, Hyper, Stealth, Chaos, Precision…) with settings, conflicts, presets and their own records
-- 🖱️ **Better Spotify UI**: multi-select, play next, add to playlist, rename and duplicate playlists, drag to reorder your queue and playlists\*, all switchable in Settings → Interface
+- 🎤 **Lyrics remaster**: word-by-word karaoke with background vocals, duets, translations and romanisation; 8 styles plus your own; Focus, Immersive and Visualiser layouts; mini lyrics above the player\*
+- 🎨 **Skin Studio**: 12 skin presets and your own skins (note and receptor shapes, fills, glow, images, hit effects, colours), **hit sounds** (built-in or your own), a playable preview, import/export\*
+- 💾 **Settings that stay**: a backup copy is restored if Spotify clears its storage\*
+- 🎵 **Spotify-like details**: playlist headers with owner, saves and total time; artist links in the player bar\*
+- ⚡ **Lighter and faster**: hidden screens stop running, idle lyrics sleep, the chart library uses about 40% less memory
+
+### New in 0.3.0
+- 🧭 **Playlist Architect**: reorder a playlist along an energy curve you draw, with a before/after flow timeline and snapshots to undo\*
+- 🎛️ **Mod framework**: 15 mods with settings, conflicts, presets and their own records
+- 🖱️ **Better Spotify UI**: multi-select, play next, add to playlist, drag to reorder your queue and playlists\*
 - 🎚️ **Precise sliders**: scroll, Shift-drag or double-click to type a value
-
-### Coming next (in main, not yet released)
-- 🎤 **Lyrics remaster**: word-by-word karaoke with background vocals, duets, translations and romanisation; 8 styles plus your own; Focus, Immersive and Visualiser layouts; mini lyrics above the player
-- 🎨 **Skin Studio**: 12 skin presets and your own skins (note and receptor shapes, fills, glow, images, hit effects, colours), **hit sounds** (built-in or your own), a playable preview, import/export
 
 ### New in 0.2.0
 

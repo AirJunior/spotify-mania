@@ -1,6 +1,6 @@
 {
   "name": "spotify-mania",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "A 4-lane rhythm game that runs inside Spotify as a Spicetify Custom App.",
   "type": "module",

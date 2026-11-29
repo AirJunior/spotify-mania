@@ -1,6 +1,6 @@
 // The app's version (kept equal to package.json; a test checks) and where updates come from.
 
-export const APP_VERSION = "0.3.0";
+export const APP_VERSION = "0.4.0";
 export const REPO = "AirJunior/spotify-mania";
 export const REPO_URL = `https://github.com/${REPO}`;
 export const CHANGELOG_URL = `${REPO_URL}/blob/main/CHANGELOG.md`;
