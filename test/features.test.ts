@@ -2,7 +2,6 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { applyLaneMods, failsOn, fadeOf, laneMap, modsLabel, sanitizeMods, toggleMod } from "../src/core/gameplay/mods.ts";
 import { decodeShareCode, encodeShareCode, notesFingerprint, unshareableReason } from "../src/charts/share-code.ts";
 import { generateChartSet } from "../src/analysis/chart-generator.ts";
 import { rhythmFromSpotifyAnalysis } from "../src/integration/spicetify/spotify-analysis.ts";
@@ -15,46 +14,6 @@ import { SPOTIFY_FIXTURES } from "./gen-fixtures.ts";
 const TRACK = "spotify:track:4uLU6hMCjMI75M1A2tKUQC";
 const set = (style: "balanced" | "technical" = "balanced", variation = 0) =>
   generateChartSet(rhythmFromSpotifyAnalysis(SPOTIFY_FIXTURES["pop110"]!)!, { trackId: TRACK, title: "Pop", artist: "Fixture", source: "spotify-analysis" }, { style, variation });
-
-describe("mods", () => {
-  it("one mod per group, in a fixed order; toggling swaps within a group", () => {
-    assert.deepEqual(sanitizeMods(["sudden", "mirror", "bogus", "hidden", "random"]), ["random", "hidden"]);
-    assert.deepEqual(sanitizeMods("x"), []);
-    assert.deepEqual(toggleMod(["mirror", "hidden"], "random"), ["random", "hidden"]);
-    assert.deepEqual(toggleMod(["mirror"], "mirror"), []);
-    assert.equal(modsLabel(["mirror", "suddenDeath"]), "MR SD");
-  });
-
-  it("mirror flips lanes, random always permutes, notes keep their times", () => {
-    assert.deepEqual(laneMap(["mirror"], 1), [3, 2, 1, 0]);
-    for (let seed = 1; seed < 40; seed++) {
-      const m = laneMap(["random"], seed);
-      assert.deepEqual([...m].sort(), [0, 1, 2, 3]);
-      assert.ok(m.some((l, i) => l !== i), `seed ${seed} left lanes unchanged`);
-    }
-    const chart = set()[2]!;
-    assert.equal(applyLaneMods(chart, ["hidden"], 1), chart);
-    const mir = applyLaneMods(chart, ["mirror"], 1);
-    assert.deepEqual(validateChart(mir), []);
-    assert.deepEqual(mir.notes.map((n) => n.t).sort((a, b) => a - b), chart.notes.map((n) => n.t).sort((a, b) => a - b));
-    assert.equal(mir.notes.filter((n) => n.lane === 0).length, chart.notes.filter((n) => n.lane === 3).length);
-  });
-
-  it("fail rules and visual masks", () => {
-    assert.equal(failsOn(["suddenDeath"], "miss"), true);
-    assert.equal(failsOn(["suddenDeath"], "good"), false);
-    assert.equal(failsOn(["perfect"], "great"), true);
-    assert.equal(failsOn(["perfect"], "perfect"), false);
-    assert.equal(failsOn([], "miss"), false);
-    assert.equal(fadeOf(["hidden"]), "hidden");
-    assert.equal(fadeOf(["sudden", "mirror"]), "sudden");
-    assert.equal(fadeOf([]), null);
-  });
-
-  it("settings keep valid mods only", () => {
-    assert.deepEqual(sanitizeSettings({ mods: ["hidden", "perfect", "nope"] } as never).mods, ["hidden", "perfect"]);
-  });
-});
 
 describe("share codes", () => {
   it("round-trip: the code rebuilds the identical chart", () => {

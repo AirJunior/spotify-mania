@@ -45,3 +45,11 @@ export function scrollToInContainer(target: HTMLElement, offset = 12, smooth = t
   const top = target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - offset;
   box.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
 }
+
+/**
+ * Where floating layers (menus, dialogs, pickers) go: the app root, which
+ * carries the theme's colour and font variables; the page body only outside the app.
+ */
+export function overlayHost(): HTMLElement {
+  return document.querySelector<HTMLElement>(".smania-root") ?? document.body;
+}

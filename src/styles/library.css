@@ -710,3 +710,9 @@ p.an-line { margin: 0; font-size: 13px; color: var(--sm-muted); stroke: none; }
 .an-tile span:last-child { font-size: 12px; color: var(--sm-muted); }
 .an-improved { display: grid; gap: 4px; }
 .smania-ach-title { margin: 8px 0 0; font: 800 24px/1.1 var(--sm-display); }
+
+/* Clear Spotify's top bar and window buttons (--sm-topbar is 64px inside Spotify, 0 elsewhere). */
+.smania-achievements { padding-top: calc(28px + var(--sm-topbar, 0px)); box-sizing: border-box; }
+.smania-marathon { padding-top: calc(32px + var(--sm-topbar, 0px)); }
+.sm-mods { padding-top: calc(24px + var(--sm-topbar, 0px)); }
+.sm-mods-card { max-height: calc(100vh - 48px - var(--sm-topbar, 0px)); }

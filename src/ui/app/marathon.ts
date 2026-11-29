@@ -7,7 +7,6 @@
 import type { ChartRecord } from "../../charts/chart-library.ts";
 import { chartStars, fmtStars } from "../../charts/rating.ts";
 import type { Chart, DifficultyName } from "../../core/chart/chart.ts";
-import { modsLabel } from "../../core/gameplay/mods.ts";
 import { el } from "../dom.ts";
 import type { RunResult } from "../game-screen.ts";
 import type { AppContext } from "./context.ts";
@@ -128,7 +127,7 @@ export function startMarathon(ctx: AppContext, all: readonly MarathonSong[], o: 
         total += r.score;
         chain = r.chain?.end ?? 0;
         bestChain = Math.max(bestChain, r.chain?.best ?? 0);
-        if (r.failed) return summary(`Failed on “${song.title}” (${modsLabel(r.mods)}).`);
+        if (r.failed) return summary(`Failed on “${song.title}” (${r.modLabel}).`);
         interlude(i, r);
       },
       onQuit: () => {

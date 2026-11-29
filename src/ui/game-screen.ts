@@ -20,7 +20,10 @@ import { el } from "./dom.ts";
 import { mountSongInfo } from "./song-info.ts";
 import { bestFor, bestScore, recordRun, type PbOutcome } from "./best-scores.ts";
 import { mountBackground } from "../customize/backgrounds.ts";
-import { applyLaneMods, fadeOf, failsOn, laneMap, modsLabel, originalIndices, type ModId } from "../core/gameplay/mods.ts";
+import { has, scoringIdentity, selectionLabel, type ModSelection } from "../core/mods/registry.ts";
+import { identityChart, transformChart, type Transformed } from "../core/mods/transforms.ts";
+import { failsOn, makeRuntime, noFail, windowsFor } from "../core/mods/runtime.ts";
+import { NEUTRAL_RUNTIME } from "../render/playfield.ts";
 import { buildTimeline, ghostAt, LeadTracker, PARTS, summarize, type GhostEvent, type GhostSummary } from "../core/gameplay/ghost.ts";
 import { pickGhost, saveGhost } from "./ghosts.ts";
 import { hitDeltas, sectionAnalysis, timingStats, type SectionResult } from "../progress/analytics.ts";
@@ -52,8 +55,12 @@ export interface RunResult {
   endedEarly: boolean;
   /** Personal-best comparison (null when the run doesn't count: practice, slowed down, ended early). */
   pb: PbOutcome | null;
-  /** Mods the run was played with. */
-  mods: ModId[];
+  /** Mods the run was played with (ids), their label ("MR HY"), and the separate-records label (null = normal records). */
+  mods: string[];
+  modLabel: string;
+  modIdentity: string | null;
+  /** No Fail: song time where a fail mod would have ended the run (null = never). */
+  wouldFailAt: number | null;
   /** A fail mod (Sudden Death, Perfect) ended the run. */
   failed: boolean;
   /** Marathon chain (combo carried across songs) at the end of this song, and its best so far. */
@@ -94,7 +101,7 @@ export interface GameScreenOptions {
   /** Saves settings changed from the pause menu (note speed, offsets, effects, lyrics). */
   onSettingsChange?: (patch: Partial<Settings>) => void;
   /** Mods for this run (default: the saved ones). */
-  mods?: ModId[];
+  mods?: ModSelection;
   /** Part of a playlist marathon. */
   marathon?: MarathonHud;
   /** Marathon: leave the whole marathon (pause menu). */
@@ -119,15 +126,30 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   const spotify = o.spotify ?? null;
   const practice = spotify ? false : o.practice; // Spotify playback speed can't be changed
   const rate = practice ? settings.practiceRate : 1;
-  const mods = o.mods ?? settings.mods;
-  const laneSeed = (Math.random() * 2 ** 32) >>> 0;
-  const played = applyLaneMods(chart, mods, laneSeed);
-  const lanesNow = laneMap(mods, laneSeed);
-  // Played note index → original chart index (lane mods re-sort notes), so recordings line up with the chart.
-  const origIndex = originalIndices(chart, played, lanesNow);
+  // ---- Mods: the transformed chart is what is played; records and ghosts belong to its identity chart ----
+  const sel: ModSelection = o.mods ?? (practice ? settings.practiceMods : settings.mods);
+  const mods = sel.mods.map((m) => m.id);
+  let transformed: Transformed;
+  try {
+    transformed = transformChart(chart, sel);
+  } catch (e) {
+    // No silent fallback to the unmodded chart: say what failed.
+    const back = el("button", { type: "button", className: "smania-btn is-play" }, "Back to song select");
+    back.addEventListener("click", () => o.onQuit());
+    root.replaceChildren(el("div", { className: "smania-results" }, el("div", { className: "smania-results-body" }, el("div", { className: "smania-kicker" }, "Mods"), el("h1", { className: "smania-detail-title" }, "This chart can't be played with these mods"), el("p", { className: "smania-note is-error" }, e instanceof Error ? e.message : String(e)), el("p", { className: "smania-set-desc" }, "Change or turn off the mod named above (song select → Mods) and try again."), back)));
+    return () => {};
+  }
+  const played = transformed.chart;
+  const { chart: idChart, label: idLabel } = identityChart(chart, transformed, sel);
+  /** Played note → note of the identity (base) chart, so recordings line up with it. */
+  const origIndex = transformed.index;
+  /** Lane each base note is played in now (lane mods), for drawing the ghost. */
+  const baseLane = new Uint8Array(transformed.base.notes.length);
+  played.notes.forEach((n, i) => (baseLane[origIndex[i]!] = n.lane));
+  let wouldFailAt: number | null = null;
   // ---- Ghost rival: a recorded run on this exact chart version (none recorded = no ghost) ----
-  const ghostOpt = pickGhost(chart, settings.ghostSource);
-  const ghostTl = ghostOpt ? buildTimeline(chart, ghostOpt.run, DEFAULT_RULES) : null;
+  const ghostOpt = pickGhost(idChart, settings.ghostSource);
+  const ghostTl = ghostOpt ? buildTimeline(idChart, ghostOpt.run, DEFAULT_RULES) : null;
   let lead = new LeadTracker(DEFAULT_RULES.maxScore);
   const recording: GhostEvent[] = [];
   let ghostSummary: GhostSummary | null = null;
@@ -140,7 +162,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   let failPending = false;
   const marathonEl = el("div", { className: "smania-hud-marathon", hidden: !marathon });
   // ---- Scoreboard (osu!mania / Quaver style): you against your personal best, re-ranked live ----
-  const pbRecord = bestFor(chart);
+  const pbRecord = bestFor(idChart);
   type BoardRow = { key: string; name: string; li: HTMLElement; score: HTMLElement; sub: HTMLElement; rank: HTMLElement; value: number };
   const boardRows: BoardRow[] = [];
   const board = el("ol", { className: "smania-board", "aria-label": "Scoreboard", hidden: !settings.showScoreboard });
@@ -222,7 +244,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       el(
         "aside",
         { className: "smania-hud is-left" },
-        el("div", { className: "smania-hud-label" }, label, mods.length ? el("span", { className: "smania-hud-mods", title: "Mods" }, modsLabel(mods)) : ""),
+        el("div", { className: "smania-hud-label" }, label, mods.length ? el("span", { className: "smania-hud-mods", title: idLabel ? `Mods · separate records (${idLabel})` : "Mods · normal records" }, selectionLabel(sel)) : ""),
         marathonEl,
         spotify ? songInfoHost : el("div", { className: "smania-hud-title" }, chart.meta.title),
         spotify ? null : el("div", { className: "smania-hud-artist" }, chart.meta.artist),
@@ -257,16 +279,20 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
 
   // Gameplay background (only when the gameplay screen has its own in the look).
   const unmountBg = mountBackground(root.firstElementChild as HTMLElement, "gameplay", true);
-  const renderer = new PlayfieldRenderer(stage, { ...playfieldConfig(settings), fade: fadeOf(mods) });
+  const renderer = new PlayfieldRenderer(stage, playfieldConfig(settings));
+  const runtimeMods = sel.mods.some((m) => ["hyper", "fade", "stealth", "sudden", "flash", "chaos", "switcheroo"].includes(m.id));
+  const runtime = runtimeMods ? makeRuntime(played, sel, transformed.markers, { reducedMotion: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches }) : null;
+  // Flash needs a beat grid even when the judgement-line pulse is off.
+  if (has(sel, "flash")) renderer.setBeats(played.timing.bpm ?? [], played.timing.offsetMs);
   if (ghostTl && settings.ghostMarks !== "none") {
     const off = chart.timing.offsetMs;
     const n = ghostTl.times.length;
     const targets = new Float64Array(n);
     const lanes = new Uint8Array(n);
     for (let k = 0; k < n; k++) {
-      const note = chart.notes[ghostTl.notes[k]!]!;
+      const note = idChart.notes[ghostTl.notes[k]!]!;
       targets[k] = (PARTS[ghostTl.parts[k]!] === "tail" ? note.end! : note.t) + off;
-      lanes[k] = lanesNow[note.lane]!;
+      lanes[k] = baseLane[ghostTl.notes[k]!]!;
     }
     renderer.setGhost({ times: ghostTl.times, targets, lanes, judgements: ghostTl.judgements, style: settings.ghostMarks, opacity: settings.ghostOpacity });
   }
@@ -278,7 +304,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   if (!an || an.bpmConfidence >= 0.6) renderer.setBeats(chart.timing.bpm ?? [], chart.timing.offsetMs);
   const motion = settings.effects === "full" && !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const pbEligible = !practice && rate === 1;
-  const prevBest = pbEligible ? bestScore(chart) : 0;
+  const prevBest = pbEligible ? bestScore(idChart) : 0;
   let pb: PbOutcome | null = null;
   let unlocked: Achievement[] = [];
   let hitTiming: number[] = [];
@@ -317,7 +343,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
 
   const game = new Game(played, {
     clock,
-    windows: settings.windows,
+    windows: windowsFor(settings.windows, sel),
     countdownMs: settings.countdownMs,
     audioOffsetMs: settings.audioOffsetMs,
     resumeCountdown: !spotify,
@@ -329,7 +355,11 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       hudDirty = true;
       if (DEFAULT_RULES.breaksCombo[j]) chain = 0;
       else if (++chain > bestChain) bestChain = chain;
-      if (!failed && failsOn(mods, j)) failPending = true; // handled after the judgement, outside the session update
+      if (!failed && failsOn(sel, j)) {
+        // No Fail: note where the run would have ended, and keep going.
+        if (noFail(sel)) wouldFailAt ??= Math.max(0, game.songTime(performance.now()));
+        else failPending = true; // handled after the judgement, outside the session update
+      }
     },
     onPhaseChange: (phase) => onPhase(phase),
   });
@@ -412,6 +442,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     game.tick(now);
     if (failPending) fail(now);
     if (game.phase === "playing") lastSongTime = Math.max(lastSongTime, game.songTime(now));
+    renderer.runtime = runtime ? runtime.frame(game.songTime(now), game.progress(now)) : NEUTRAL_RUNTIME;
     renderer.draw(game, now);
     env.draw(game.songTime(now), now, game.phase === "playing");
     if ((hudDirty || now - lastHudAt >= 500) && now - lastHudAt >= HUD_INTERVAL_MS) updateHud(now);
@@ -524,6 +555,9 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       endedEarly,
       pb,
       mods: [...mods],
+      modLabel: selectionLabel(sel),
+      modIdentity: idLabel,
+      wouldFailAt,
       failed,
       chain: marathon ? { end: chain, best: bestChain } : null,
       unlocked,
@@ -595,17 +629,17 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
       const timing = timingStats(hitDeltas(recording), { min: 1 });
       const playedMs = Math.round(Math.max(0, Math.min(game.durationMs, lastSongTime > 0 ? lastSongTime : game.songTime(performance.now()))));
       hitTiming = hitDeltas(recording);
-      sections = sectionAnalysis(chart, recording);
+      sections = sectionAnalysis(idChart, recording);
       if (pbEligible && !interrupted && !failed)
-        pb = recordRun(chart, {
+        pb = recordRun(idChart, {
           score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, grade: grade(sc.accuracy), fullCombo: sc.fullCombo,
-          counts: { ...sc.counts }, ...(timing ? { mean: Math.round(timing.mean * 10) / 10, sd: Math.round(timing.sd * 10) / 10 } : {}), off: settings.audioOffsetMs, ms: playedMs,
+          counts: { ...sc.counts }, ...(mods.length ? { mods: selectionLabel(sel) } : {}), ...(timing ? { mean: Math.round(timing.mean * 10) / 10, sd: Math.round(timing.sd * 10) / 10 } : {}), off: settings.audioOffsetMs, ms: playedMs,
         });
       // Achievements count every real run (failed ones too, as plays); practice and slowed-down runs don't.
       if (ghostTl && ghostOpt) ghostSummary = summarize(ghostOpt.label, ghostOpt.run, ghostTl, { score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, counts: sc.counts }, lead);
       // Record this run as a ghost (only real, complete-enough runs: not practice, slowed down, interrupted or failed).
-      if (pbEligible && !interrupted && !failed) saveGhost(chart, { score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, fullCombo: sc.fullCombo, mods, events: recording });
-      if (pbEligible && !interrupted) unlocked = recordRunProgress(settings, { chart, score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, fullCombo: sc.fullCombo, counts: sc.counts, failed, mods, pb, playedMs });
+      if (pbEligible && !interrupted && !failed) saveGhost(idChart, { score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, fullCombo: sc.fullCombo, mods, selection: sel, events: recording });
+      if (pbEligible && !interrupted) unlocked = recordRunProgress(settings, { chart: idChart, score: sc.score, accuracy: sc.accuracy, maxCombo: sc.maxCombo, fullCombo: sc.fullCombo, counts: sc.counts, failed, mods, pb, playedMs });
       finishTimer = setTimeout(() => o.onFinish(result()), RESULTS_DELAY_MS);
     }
   }
@@ -685,7 +719,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
   const save = (patch: Partial<Settings>) => o.onSettingsChange?.(patch);
   const optRow = (label: string, control: HTMLElement, out?: HTMLElement) => el("label", { className: "smania-po-row" }, el("span", null, label), control, out ?? "");
   const volSource = spotify?.source.setVolume ? spotify.source : null;
-  const vol = el("input", { type: "range", min: 0, max: 1, step: 0.02, "aria-label": "Volume" });
+  const vol = el("input", { type: "range", min: 0, max: 1, step: 0.01, "aria-label": "Volume" });
   const volOut = el("output");
   vol.addEventListener("input", () => {
     volSource?.setVolume?.(Number(vol.value));
@@ -709,7 +743,7 @@ export function mountGameScreen(root: HTMLElement, o: GameScreenOptions): () => 
     renderer.draw(game, performance.now());
     save({ visualOffsetMs: live.visualOffsetMs });
   });
-  const np = el("input", { type: "range", min: 0.6, max: 1.8, step: 0.05, "aria-label": "Now playing size" });
+  const np = el("input", { type: "range", min: 0.6, max: 1.8, step: 0.01, "aria-label": "Now playing size" });
   const npOut = el("output");
   np.addEventListener("input", () => {
     live.nowPlayingScale = Number(np.value);

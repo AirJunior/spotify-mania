@@ -16,6 +16,7 @@ export type Route =
   | { v: "play" }
   | { v: "charts" }
   | { v: "achievements" }
+  | { v: "architect"; uri?: string }
   | { v: "settings" }
   | { v: "studio" }
   | { v: "diagnostics" };
@@ -28,7 +29,7 @@ export function encodeRoute(r: Route): string {
   return `${APP_PATH}?${p.toString()}`;
 }
 
-const VIEWS = new Set(["home", "search", "library", "liked", "album", "artist", "playlist", "queue", "lyrics", "play", "charts", "achievements", "settings", "studio", "diagnostics"]);
+const VIEWS = new Set(["home", "search", "library", "liked", "album", "artist", "playlist", "queue", "lyrics", "play", "charts", "achievements", "architect", "settings", "studio", "diagnostics"]);
 
 export function decodeRoute(search: string): Route {
   const p = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
@@ -37,6 +38,10 @@ export function decodeRoute(search: string): Route {
   if (v === "album" || v === "artist" || v === "playlist") {
     const uri = p.get("uri") ?? "";
     return uri.startsWith(`spotify:${v}:`) ? ({ v, uri } as Route) : { v: "home" };
+  }
+  if (v === "architect") {
+    const uri = p.get("uri") ?? "";
+    return uri.startsWith("spotify:playlist:") ? { v, uri } : { v };
   }
   if (v === "search") return { v, ...(p.get("q") ? { q: p.get("q")! } : {}) };
   return { v } as Route;

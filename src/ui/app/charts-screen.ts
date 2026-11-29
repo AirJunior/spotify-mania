@@ -8,6 +8,8 @@ import { loadModels } from "../../analysis/ml/runtime.ts";
 import { decodeAudioFile } from "../../platform/html-audio-playback.ts";
 import { hashString } from "../../core/chart/chart.ts";
 import { mountInspector } from "../chart-inspector.ts";
+import { transformChart } from "../../core/mods/transforms.ts";
+import { selectionLabel } from "../../core/mods/registry.ts";
 import { el } from "../dom.ts";
 import { fmtTime } from "../game-screen.ts";
 
@@ -340,11 +342,33 @@ export function mountCharts(ctx: AppContext, c: HTMLElement): () => void {
     const inspectHost = el("div", { className: "smania-insp-host" });
     let closeInspector: (() => void) | null = null;
     const insp = el("button", { type: "button", className: "smania-btn is-ghost", title: "Show the chart against detected beats and onsets" }, "Inspect");
+    // With mods on: a second, read-only view of the chart as it would be played (the stored chart never changes).
+    const inspMods = el("button", { type: "button", className: "smania-btn is-ghost", title: "Show this chart as your current mods would transform it (read-only)" }, "Inspect with my mods");
+    inspMods.hidden = !ctx.settings.mods.mods.some((m) => ["doubleTrouble", "holdHunter", "mirror", "shuffle", "switcheroo"].includes(m.id));
+    const openInspector = (withMods: boolean) => {
+      closeInspector?.();
+      closeInspector = null;
+      inspectHost.replaceChildren();
+      if (!withMods) return void (closeInspector = mountInspector(inspectHost, ch));
+      try {
+        const t = transformChart(ch, ctx.settings.mods);
+        inspectHost.append(el("p", { className: "smania-set-desc" }, `Transformed view (${selectionLabel(ctx.settings.mods)}): ${ch.notes.length} → ${t.chart.notes.length} notes. Read-only; the stored chart is unchanged.`));
+        const sub = el("div");
+        inspectHost.append(sub);
+        closeInspector = mountInspector(sub, t.chart);
+      } catch (e) {
+        inspectHost.append(el("p", { className: "smania-note is-error" }, e instanceof Error ? e.message : String(e)));
+        closeInspector = () => inspectHost.replaceChildren();
+      }
+    };
+    let inspMode: "none" | "plain" | "mods" = "none";
     insp.addEventListener("click", () => {
-      if (closeInspector) {
-        closeInspector();
-        closeInspector = null;
-      } else closeInspector = mountInspector(inspectHost, ch);
+      if (inspMode === "plain") (closeInspector?.(), (closeInspector = null), inspectHost.replaceChildren(), (inspMode = "none"));
+      else (openInspector(false), (inspMode = "plain"));
+    });
+    inspMods.addEventListener("click", () => {
+      if (inspMode === "mods") (closeInspector?.(), (closeInspector = null), inspectHost.replaceChildren(), (inspMode = "none"));
+      else (openInspector(true), (inspMode = "mods"));
     });
     const copy = el("button", { type: "button", className: "smania-btn is-ghost" }, "Copy JSON");
     copy.addEventListener("click", async () => {
@@ -376,7 +400,7 @@ export function mountCharts(ctx: AppContext, c: HTMLElement): () => void {
       el("span", { className: `smania-kind is-${r.kind}` }, KIND_LABELS[r.kind]),
       el("span", { className: "smania-chart-name" }, el("b", null, ch.meta.difficulty), ch.meta.level ? ` · Lv ${ch.meta.level}` : ""),
       el("span", { className: "smania-chart-stats" }, `${ch.notes.length} notes · ${holds} holds · ${fmtTime(ch.meta.durationMs)}${ch.meta.creator ? ` · ${ch.meta.creator}` : ""}`),
-      el("span", { className: "smania-chart-actions" }, playB, insp, exp, copy, del),
+      el("span", { className: "smania-chart-actions" }, playB, insp, inspMods, exp, copy, del),
       inspectHost,
     );
   }

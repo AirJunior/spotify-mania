@@ -35,6 +35,8 @@ export interface GhostRun {
   maxCombo: number;
   fullCombo: boolean;
   mods: string[];
+  /** The full mod configuration (with seed) the run was played with, to reproduce its chart. */
+  selection?: import("../mods/registry.ts").ModSelection;
   events: GhostEvent[];
 }
 

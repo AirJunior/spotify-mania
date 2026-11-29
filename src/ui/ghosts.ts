@@ -5,6 +5,7 @@
 import { decodeEvents, encodeEvents, type GhostEvent, type GhostRun } from "../core/gameplay/ghost.ts";
 import type { Chart } from "../core/chart/chart.ts";
 import { bestFor, recordKey } from "./best-scores.ts";
+import { sanitizeSelection, type ModSelection } from "../core/mods/registry.ts";
 
 const KEY = "spotify-mania:ghosts";
 /** Recent runs kept per chart (the best is kept in addition). */
@@ -12,7 +13,7 @@ const RECENT = 4;
 /** Charts with ghosts kept (least recently played dropped first). */
 const MAX_CHARTS = 40;
 
-type StoredRun = Omit<GhostRun, "events"> & { ev: string };
+type StoredRun = Omit<GhostRun, "events"> & { ev: string; selection?: ModSelection };
 type Store = { version: 1; charts: Record<string, { played: number; runs: StoredRun[] }> };
 
 function read(): Store {
@@ -39,16 +40,16 @@ function write(s: Store): void {
   }
 }
 
-const toRun = (r: StoredRun): GhostRun => ({ id: r.id, chartKey: r.chartKey, at: r.at, score: r.score, accuracy: r.accuracy, maxCombo: r.maxCombo, fullCombo: r.fullCombo, mods: r.mods ?? [], events: decodeEvents(r.ev) });
+const toRun = (r: StoredRun): GhostRun => ({ id: r.id, chartKey: r.chartKey, at: r.at, score: r.score, accuracy: r.accuracy, maxCombo: r.maxCombo, fullCombo: r.fullCombo, mods: r.mods ?? [], ...(r.selection ? { selection: sanitizeSelection(r.selection) } : {}), events: decodeEvents(r.ev) });
 
 /** Saves a finished run as a ghost for this exact chart version. */
-export function saveGhost(chart: Chart, run: { score: number; accuracy: number; maxCombo: number; fullCombo: boolean; mods: string[]; events: readonly GhostEvent[] }, now = Date.now()): GhostRun | null {
+export function saveGhost(chart: Chart, run: { score: number; accuracy: number; maxCombo: number; fullCombo: boolean; mods: string[]; selection?: ModSelection; events: readonly GhostEvent[] }, now = Date.now()): GhostRun | null {
   const chartKey = recordKey(chart);
   if (!chartKey || !run.events.length) return null;
   const s = read();
   const entry = (s.charts[chartKey] ??= { played: now, runs: [] });
   entry.played = now;
-  const stored: StoredRun = { id: `${now.toString(36)}`, chartKey, at: now, score: run.score, accuracy: run.accuracy, maxCombo: run.maxCombo, fullCombo: run.fullCombo, mods: [...run.mods], ev: encodeEvents(run.events) };
+  const stored: StoredRun = { id: `${now.toString(36)}`, chartKey, at: now, score: run.score, accuracy: run.accuracy, maxCombo: run.maxCombo, fullCombo: run.fullCombo, mods: [...run.mods], ...(run.selection ? { selection: run.selection } : {}), ev: encodeEvents(run.events) };
   const runs = [stored, ...entry.runs];
   const best = runs.reduce((a, b) => (b.score > a.score ? b : a));
   entry.runs = [...new Set([...runs.slice(0, RECENT), best])].sort((a, b) => b.at - a.at);

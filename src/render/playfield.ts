@@ -134,7 +134,25 @@ export interface GhostMarks {
   opacity: number;
 }
 
+/** Per-frame state from runtime mods (see core/mods/runtime.ts). Defaults change nothing. */
+export interface RuntimeView {
+  /** Scroll speed multiplier (judging is unaffected). */
+  speed: number;
+  /** Fade/Stealth: notes are gone by this fraction of the way down (null = off). */
+  hidden: number | null;
+  /** Sudden: this fraction at the top is hidden (null = off). */
+  sudden: number | null;
+  /** Flash: beat pulse strength 0–1, and whether flashes are kept soft. */
+  flash: number;
+  softFlash: boolean;
+  /** Announcement over the playfield (lane switch, upcoming Chaos change). */
+  banner: { text: string; alpha: number } | null;
+}
+export const NEUTRAL_RUNTIME: Readonly<RuntimeView> = Object.freeze({ speed: 1, hidden: null, sudden: null, flash: 0, softFlash: true, banner: null });
+
 export class PlayfieldRenderer {
+  /** Set by the game every frame when runtime mods are on. */
+  runtime: RuntimeView = { ...NEUTRAL_RUNTIME };
   config: PlayfieldConfig;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -542,12 +560,24 @@ export class PlayfieldRenderer {
     ctx.fillRect(x - 1, y, 1, h);
     ctx.fillRect(x + w, y, 1, h);
 
+    const rt = this.runtime;
+    // Flash: the lanes pulse on the beat (soft: capped and gentle).
+    if (rt.flash > 0 && game.phase === "playing" && fx !== "off") {
+      const p = this.beatPulse(t);
+      if (p > 0) {
+        ctx.globalAlpha = p * rt.flash * (rt.softFlash || this.reduced ? 0.08 : 0.24);
+        ctx.fillStyle = c.accent;
+        ctx.fillRect(x, y, w, h);
+        ctx.globalAlpha = 1;
+      }
+    }
+
     // Notes, clipped to the playfield.
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.clip();
-    const pxPerMs = (h * c.scrollSpeed) / 1000;
+    const pxPerMs = (h * c.scrollSpeed * rt.speed) / 1000;
     const aheadMs = (judgeY - y) / pxPerMs + 60;
     const behindMs = (y + h - judgeY) / pxPerMs + 60;
     const nw = laneW - pad * 2;
@@ -558,7 +588,9 @@ export class PlayfieldRenderer {
     const bodyW = Math.max(3, Math.round(nw * sk.hold.width));
     let heads = 0;
     // Hidden / Sudden: notes go to a layer that is masked, then composited (through the clip above).
-    const layer = c.fade ? this.fadeLayer() : null;
+    const hiddenAt = rt.hidden ?? (c.fade === "hidden" ? 0.55 : null);
+    const suddenAt = rt.sudden ?? (c.fade === "sudden" ? 0.4 : null);
+    const layer = hiddenAt !== null || suddenAt !== null ? this.fadeLayer() : null;
     if (layer) {
       ctx = layer;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -696,14 +728,23 @@ export class PlayfieldRenderer {
     ctx.globalAlpha = 1;
     if (layer) {
       const span = judgeY - y;
-      const [a, b] = c.fade === "hidden" ? [judgeY - span * 0.62, judgeY - span * 0.42] : [y + span * 0.4, y + span * 0.22];
-      const g = layer.createLinearGradient(0, a, 0, b);
-      g.addColorStop(0, "rgba(0,0,0,0)");
-      g.addColorStop(1, "rgba(0,0,0,1)");
+      // Erase to 90 %, not 100 %: hold bodies stay faintly readable.
+      const erase = (from: number, to: number, fillFrom: number, fillTo: number) => {
+        const g = layer.createLinearGradient(0, from, 0, to);
+        g.addColorStop(0, "rgba(0,0,0,0)");
+        g.addColorStop(1, "rgba(0,0,0,0.9)");
+        layer.fillStyle = g;
+        layer.fillRect(x - 4, fillFrom, w + 8, fillTo - fillFrom);
+      };
       layer.globalCompositeOperation = "destination-out";
-      layer.fillStyle = g;
-      if (c.fade === "hidden") layer.fillRect(x - 4, a, w + 8, y + h - a + 4);
-      else layer.fillRect(x - 4, y - 4, w + 8, a - y + 4);
+      if (hiddenAt !== null) {
+        const gone = y + span * hiddenAt;
+        erase(gone - span * 0.15, gone, gone - span * 0.15, y + h + 4);
+      }
+      if (suddenAt !== null) {
+        const seen = y + span * suddenAt;
+        erase(seen, seen - span * 0.12, y - 4, seen);
+      }
       layer.globalCompositeOperation = "source-over";
       ctx = main;
       ctx.drawImage(layer.canvas, 0, 0, this.cssW, this.cssH);
@@ -859,6 +900,22 @@ export class PlayfieldRenderer {
 
     this.drawCombo(game, perf);
     this.drawJudgement(perf);
+    if (rt.banner && rt.banner.alpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, rt.banner.alpha);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = `800 ${Math.round(Math.min(22, w * 0.07))}px ${this.font}`;
+      const by = y + h * 0.1;
+      const tw = ctx.measureText(rt.banner.text).width + 28;
+      ctx.fillStyle = "rgba(10,8,22,0.72)";
+      ctx.beginPath();
+      ctx.roundRect(x + w / 2 - tw / 2, by - 17, tw, 34, 17);
+      ctx.fill();
+      ctx.fillStyle = c.accent;
+      ctx.fillText(rt.banner.text, x + w / 2, by + 1);
+      ctx.restore();
+    }
     if (game.phase === "countdown") this.drawCountdown(game.countdownRemaining(perf));
     else if (game.phase === "playing" && this.resumeAt > perf) this.drawCountdown(this.resumeAt - perf);
     else if (game.phase === "paused") {

@@ -16,7 +16,8 @@ const { GameSession } = await import("../src/core/gameplay/session.ts");
 const { DEFAULT_RULES } = await import("../src/core/scoring/scoring.ts");
 const { DEFAULT_WINDOWS } = await import("../src/core/judgement/judgement.ts");
 const { buildTimeline, decodeEvents, encodeEvents, ghostAt, LeadTracker } = await import("../src/core/gameplay/ghost.ts");
-const { applyLaneMods, laneMap, originalIndices } = await import("../src/core/gameplay/mods.ts");
+const { transformChart } = await import("../src/core/mods/transforms.ts");
+const { sanitizeSelection } = await import("../src/core/mods/registry.ts");
 const { ghostsFor, pickGhost, saveGhost, setGhostChoice } = await import("../src/ui/ghosts.ts");
 const { recordRun } = await import("../src/ui/best-scores.ts");
 type Chart = import("../src/core/chart/chart.ts").Chart;
@@ -78,12 +79,12 @@ describe("ghost recording and replay", () => {
     assert.equal(a.times[0], 1000 - 20, "pressed 20 ms early");
   });
 
-  it("with Mirror or Random the recording still refers to the original notes", () => {
+  it("with Mirror, Shuffle or Switcheroo the recording still refers to the original notes", () => {
     const c = chart();
-    for (const mods of [["mirror"], ["random"]] as const) {
-      const lanes = laneMap(mods as never, 7);
-      const played = applyLaneMods(c, mods as never, 7);
-      const orig = originalIndices(c, played, lanes);
+    for (const mods of [["mirror"], ["shuffle"], ["switcheroo"]]) {
+      const t = transformChart(c, sanitizeSelection({ seed: 7, mods }));
+      const played = t.chart;
+      const orig = t.index;
       assert.ok([...orig].every((i) => i >= 0), "every played note maps back");
       const { session, events } = play(played, () => 0, orig);
       // Replaying against the ORIGINAL chart gives the same result.

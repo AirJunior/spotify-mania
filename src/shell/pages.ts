@@ -13,13 +13,21 @@ import { el } from "../ui/dom.ts";
 import { TYPE_LABELS, queryLibrary } from "../ui/library-model.ts";
 import { art, button, entityStrip, pageHead, status, trackList, type ShellCtx } from "./components.ts";
 import { mountLyricsPage } from "./lyrics-page.ts";
+import { mountArchitect, type ArchitectDeps } from "./architect-page.ts";
 import { bindContextMenu } from "../ui/context-menu.ts";
 import { chartCardMenu, collectionMenu } from "./menus.ts";
+import { canEditPlaylist, moveInQueue, queueCaps, queuedItems } from "../integration/spicetify/queue.ts";
+import type { RowReorder } from "./components.ts";
+import { moveItem } from "../ui/selection.ts";
+import { addSnapshot } from "../architect/store.ts";
+import type { ArchTrack } from "../architect/model.ts";
 import type { Route } from "./router.ts";
 import { browseState, libraryControls } from "../ui/library-controls.ts";
 import { likedContextUri } from "../integration/spicetify/controls.ts";
 
 export interface PageDeps {
+  /** Playlist Architect (Spotify only). */
+  architect?: ArchitectDeps | null;
   ctx: ShellCtx;
   library: LibrarySource;
   playback: PlaybackSource;
@@ -494,27 +502,51 @@ const liked: Page = (host, { ctx, library }) => {
   return () => void (st.alive = false);
 };
 
-const playlist: Page = (host, { ctx, library }, route) => {
+const playlist: Page = (host, { ctx, library, architect }, route) => {
   if (route.v !== "playlist") return;
   const body = el("div");
   host.append(body);
   const st = load(
     body,
     async () => {
-      const [tracks, items] = await Promise.all([library.tracks({ id: route.uri, uri: route.uri, name: "", kind: "playlist" }), libraryItems(library).catch(() => [] as LibraryItem[])]);
-      return { tracks: tracks.map(toCat), meta: items.find((i) => i.uri === route.uri) };
+      const [tracks, items, editable] = await Promise.all([library.tracks({ id: route.uri, uri: route.uri, name: "", kind: "playlist" }), libraryItems(library).catch(() => [] as LibraryItem[]), canEditPlaylist(route.uri)]);
+      // Row ids (needed to move rows) only for playlists you can edit.
+      const editor = architect?.editor ?? null;
+      let rows: ArchTrack[] | null = null;
+      if (editable && editor?.caps().reorder) {
+        const r = await editor.rows(route.uri).catch(() => null);
+        if (r && r.length === tracks.length && r.every((x, i) => x.uri === tracks[i]!.uri && x.uid)) rows = r;
+      }
+      return { tracks: tracks.map(toCat), meta: items.find((i) => i.uri === route.uri), rows, editor };
     },
-    ({ tracks, meta }) => {
+    ({ tracks, meta, rows, editor }) => {
       const name = meta?.name ?? "Playlist";
+      const holder = el("div");
+      const reorder: RowReorder | undefined = rows && editor
+        ? {
+            can: () => true,
+            move: async (from, to, after) => {
+              const r = rows!;
+              addSnapshot(route.uri, { at: Date.now(), reason: "Before dragging a song", uids: r.map((x) => x.uid!), uris: r.map((x) => x.uri) });
+              await editor.move(route.uri, { uri: r[from]!.uri, uid: r[from]!.uid! }, after ? { after: { uri: r[to]!.uri, uid: r[to]!.uid! } } : { before: { uri: r[to]!.uri, uid: r[to]!.uid! } });
+              rows = moveItem(r, from, to, after);
+              tracks = moveItem(tracks, from, to, after);
+              draw();
+              ctx.toast("Moved (restore earlier orders from Arrange…)");
+            },
+          }
+        : undefined;
+      const draw = () => holder.replaceChildren(trackList(ctx, tracks, { listName: name, contextUri: route.uri, reorder }));
+      draw();
       return [
         pageHead({
           kicker: "Playlist",
           title: name,
           sub: [meta?.creator, `${tracks.length} songs`].filter(Boolean).join(" · "),
           artUrl: meta?.imageUrl ?? tracks[0]?.artUrl ?? null,
-          actions: [button("Play in Mania", "smania-btn is-play", () => ctx.playInMania(name, tracks, undefined, route.uri)), button("Listen", "smania-btn", () => tracks[0] && ctx.listen(tracks[0].uri, route.uri))],
+          actions: [button("Play in Mania", "smania-btn is-play", () => ctx.playInMania(name, tracks, undefined, route.uri)), button("Listen", "smania-btn", () => tracks[0] && ctx.listen(tracks[0].uri, route.uri)), button("Arrange…", "smania-btn is-ghost", () => ctx.router.go({ v: "architect", uri: route.uri }), "Open in the Playlist Architect: shape the order along an energy curve or a smooth flow")],
         }),
-        trackList(ctx, tracks, { listName: name, contextUri: route.uri }),
+        holder,
       ];
     },
     "this playlist",
@@ -557,13 +589,27 @@ const artist: Page = (host, { ctx }, route) => {
 
 const queuePage: Page = (host, { ctx, playback }) => {
   const body = el("div");
-  host.append(pageHead({ kicker: "Playback", title: "Queue" }), body);
+  host.append(pageHead({ kicker: "Playback", title: "Queue", sub: queueCaps().reorder ? "Drag songs you queued to reorder them, or right-click → Move." : "" }), body);
+  /** Songs you queued come first in "Next up"; only those can be moved (the rest follows the album or playlist). */
+  const queueReorder = (next: CatTrack[]): RowReorder | undefined => {
+    if (!queueCaps().reorder) return undefined;
+    const queued = queuedItems();
+    const ok = (i: number) => i < queued.length && queued[i]!.uri === next[i]?.uri;
+    return {
+      can: ok,
+      move: async (from, to, after) => {
+        await moveInQueue(queued[from]!, after ? { after: queued[to]! } : { before: queued[to]! });
+        ctx.toast("Queue updated");
+        draw();
+      },
+    };
+  };
   const draw = () => {
     const now = playback.snapshot().track;
     const next = catalog.queue();
     body.replaceChildren(
       now ? el("section", { className: "sm-strip" }, el("h2", { className: "smania-kicker" }, "Now playing"), trackList(ctx, [{ uri: now.uri, title: now.title, artists: now.artists, artistUris: [], album: now.album ?? "", albumUri: null, artUrl: now.artUrl, durationMs: now.durationMs, playable: !now.isLocal }], { listName: "Now playing" })) : "",
-      el("section", { className: "sm-strip" }, el("h2", { className: "smania-kicker" }, "Next up"), next.length ? trackList(ctx, next.slice(0, 50), { listName: "Queue", queue: true }) : status("Nothing queued. Use + on any song to add it.")),
+      el("section", { className: "sm-strip" }, el("h2", { className: "smania-kicker" }, "Next up"), next.length ? trackList(ctx, next.slice(0, 50), { listName: "Queue", queue: true, reorder: queueReorder(next) }) : status("Nothing queued. Use + on any song to add it.")),
     );
   };
   draw();
@@ -576,4 +622,5 @@ const queuePage: Page = (host, { ctx, playback }) => {
 };
 
 const lyricsPage: Page = (host, { ctx, playback }) => mountLyricsPage(host, ctx, playback);
-export const PAGES: Partial<Record<Route["v"], Page>> = { home, search, library: libraryPage, liked, playlist, album, artist, queue: queuePage, lyrics: lyricsPage };
+const architectPage: Page = (host, { ctx, library, architect }, route) => (route.v === "architect" ? mountArchitect(host, ctx, library, architect ?? null, route) : undefined);
+export const PAGES: Partial<Record<Route["v"], Page>> = { architect: architectPage, home, search, library: libraryPage, liked, playlist, album, artist, queue: queuePage, lyrics: lyricsPage };

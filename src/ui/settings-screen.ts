@@ -39,6 +39,7 @@ const SECTIONS: { id: keyof typeof CATEGORIES; title: string }[] = [
   { id: "appearance", title: "Look & feel" },
   { id: "controls", title: "Controls" },
   { id: "music", title: "Music" },
+  { id: "interface", title: "Interface" },
   { id: "general", title: "General" },
 ];
 
@@ -206,8 +207,22 @@ export function mountSettingsScreen(c: HTMLElement, ctx: SettingsContext): () =>
     ],
     music: [
       segmented("hoverPreviews", "Hover previews", ctx.hasHoverPreviews ? "Play a short preview clip when hovering a song." : "Hover previews work inside Spotify.", [["off", "Off"], ["paused", "When paused"], ["always", "Always"]]),
-      slider("previewVolume", "Preview volume", "Volume of hover previews (separate from Spotify's volume).", 0.05, pct),
+      slider("previewVolume", "Preview volume", "Volume of hover previews (separate from Spotify's volume).", 0.01, pct),
       toggle("showLyricsInGame", "Lyrics while playing", "Show time-synced lyrics beside the playfield in Spotify-synced runs."),
+    ],
+    interface: [
+      toggle("uiMenus", "Right-click menus", "Menus on songs, albums, artists, playlists, the queue and charts. Off: the normal browser menu."),
+      toggle("uiHoverActions", "Row quick actions", "♡ (Liked Songs) and ⋯ (the song menu) on song rows when you hover them."),
+      toggle("uiRowInfo", "Chart info on rows", "Difficulty range and your best grade on songs that have charts."),
+      toggle("uiCompactRows", "Compact song rows", "Tighter rows, so more songs fit."),
+      toggle("uiMultiSelect", "Select several songs", "Ctrl-click and Shift-click select several songs; their menu then acts on all of them."),
+      segmented("uiDoubleClick", "Double-click a song", "What double-clicking a song row does (Enter does the same).", [["mania", "Play in Mania"], ["listen", "Listen in Spotify"], ["none", "Nothing"]]),
+      toggle("uiTooltips", "Tooltips", "Hints when hovering song rows and their buttons."),
+      toggle("uiDragDrop", "Drag to reorder", "Drag songs to reorder your queue and your own playlists."),
+      toggle("uiMenuCopy", "Menu: Copy", "Copy title, Spotify link, Spotify URI and share codes."),
+      toggle("uiMenuPlaylists", "Menu: playlists", "Add to playlist, and Rename / Duplicate on playlists."),
+      toggle("uiMenuLiked", "Menu: Liked Songs", "Save to / Remove from Liked Songs."),
+      toggle("uiMenuArchitect", "Menu: Playlist Architect", "Arrange in Playlist Architect on playlists."),
     ],
     general: [
       toggle("updateCheck", "Check for updates", `Once a day, read the latest version number from the project's GitHub page and show a notice in the sidebar when there is a newer one. Nothing about you is sent. This is version ${APP_VERSION}.`),

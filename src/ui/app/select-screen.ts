@@ -11,7 +11,9 @@
 
 import { KIND_LABELS, groupBySong, type ChartRecord } from "../../charts/chart-library.ts";
 import { CHART_STYLES, STYLE_HINTS, STYLE_LABELS, type ChartStyle } from "../../analysis/chart-generator.ts";
-import { MODS, modsLabel, toggleMod } from "../../core/gameplay/mods.ts";
+import { sanitizeSelection, scoringIdentity, selectionLabel } from "../../core/mods/registry.ts";
+import { openModsScreen } from "./mods-screen.ts";
+import { identityChart, transformChart } from "../../core/mods/transforms.ts";
 import { encodeShareCode } from "../../charts/share-code.ts";
 import { copyText, generateForTrack, importShareCode } from "./spotify-charts.ts";
 import { ghostsFor, pickGhost, setGhostChoice } from "../ghosts.ts";
@@ -36,8 +38,6 @@ import { mountBackground } from "../../customize/backgrounds.ts";
 import { likedContextUri } from "../../integration/spicetify/controls.ts";
 
 const WHEEL_RADIUS = 7;
-/** The mods panel stays open across re-renders of the detail panel. */
-let modsOpen = false;
 /** Chart stats panel stays open across re-renders. */
 let statsOpen = false;
 /** Result of the last share-code import, shown again after song select reloads on the imported chart. */
@@ -786,29 +786,18 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
     );
   }
 
-  /** Mods for the next runs (a native disclosure, so it stays small when closed). */
+  /** Mods: a compact button with the active badges; the full Mods screen opens from it (or F1). */
   function modsPanel(): HTMLElement {
-    const active = ctx.settings.mods;
-    const d = el("details", { className: "smania-mods" });
-    d.open = modsOpen;
-    d.addEventListener("toggle", () => (modsOpen = d.open));
-    d.append(
-      el("summary", null, "Mods", active.length ? el("span", { className: "smania-mods-on" }, modsLabel(active)) : el("span", { className: "smania-mods-off" }, "none")),
-      el(
-        "div",
-        { className: "smania-mods-grid" },
-        ...MODS.map((m) => {
-          const b = el("button", { type: "button", className: "smania-mod", "aria-pressed": String(active.includes(m.id)), title: m.hint }, el("b", null, m.short), el("span", null, m.label));
-          b.addEventListener("click", () => {
-            ctx.setSettings({ ...ctx.settings, mods: toggleMod(ctx.settings.mods, m.id) });
-            renderDetail();
-          });
-          return b;
-        }),
-      ),
-      el("p", { className: "smania-set-desc" }, "Lane mods and Hidden/Sudden still count toward personal bests; a failed run doesn't."),
-    );
-    return d;
+    const sel = ctx.settings.mods;
+    const id = scoringIdentity(sel);
+    const b = el("button", { type: "button", className: "smania-mods-btn", title: "Choose mods (F1)" }, el("b", null, "Mods"), sel.mods.length ? el("span", { className: "smania-mods-on" }, selectionLabel(sel)) : el("span", { className: "smania-mods-off" }, "none"), id ? el("span", { className: "smania-mods-rec" }, "own records") : "");
+    b.addEventListener("click", () => openMods());
+    return b;
+  }
+  function openMods(): void {
+    const it = items[sel];
+    const rec = it && it.kind !== "folder" ? (it.kind === "diff" ? it.record : chosenRecord(it.entry)) : null;
+    openModsScreen(ctx, { chart: rec?.chart ?? null, onClose: () => (renderDetail(), wheel.focus({ preventScroll: true })) });
   }
 
   /** Personal best of the chosen difficulty (this exact chart version). */
@@ -844,12 +833,19 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
 
   /** Which recorded run to race on this chart (only runs recorded with ghosts; none = nothing shown). */
   function ghostPicker(rec: ChartRecord): HTMLElement | string {
-    const all = ghostsFor(rec.chart);
+    // Ghosts belong to the chart as played with the current mods (separate-records mods have their own).
+    let chart = rec.chart;
+    try {
+      chart = identityChart(rec.chart, transformChart(rec.chart, ctx.settings.mods), ctx.settings.mods).chart;
+    } catch {
+      return "";
+    }
+    const all = ghostsFor(chart);
     if (!all.length) return "";
-    const current = pickGhost(rec.chart, ctx.settings.ghostSource);
-    const sel2 = el("select", { className: "smania-style-select", "aria-label": "Ghost" }, el("option", { value: "off" }, "Ghost: off"), ...all.map((g) => el("option", { value: g.run.id }, `Ghost: ${g.label} · ${g.run.score.toLocaleString("en-US")}${g.run.mods.length ? ` · ${modsLabel(g.run.mods as never)}` : ""}`)));
+    const current = pickGhost(chart, ctx.settings.ghostSource);
+    const sel2 = el("select", { className: "smania-style-select", "aria-label": "Ghost" }, el("option", { value: "off" }, "Ghost: off"), ...all.map((g) => el("option", { value: g.run.id }, `Ghost: ${g.label} · ${g.run.score.toLocaleString("en-US")}${g.run.mods.length ? ` · ${selectionLabel(g.run.selection ?? sanitizeSelection(g.run.mods))}` : ""}`)));
     sel2.value = current?.run.id ?? "off";
-    sel2.addEventListener("change", () => setGhostChoice(rec.chart, sel2.value));
+    sel2.addEventListener("change", () => setGhostChoice(chart, sel2.value));
     return el("div", { className: "smania-detail-row smania-ghost-row" }, sel2, el("span", { className: "smania-set-desc" }, `${all.length} recorded run${all.length === 1 ? "" : "s"}`));
   }
 
@@ -1033,8 +1029,7 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
     F2: (e) => (e.preventDefault(), randomSong()),
     F1: (e) => {
       e.preventDefault();
-      modsOpen = !modsOpen;
-      renderDetail();
+      openMods();
     },
     KeyS: () => ctx.go.settings(),
     Slash: (e) => (e.preventDefault(), filterInput.focus()),

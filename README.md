@@ -104,8 +104,9 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 - Pause menu with volume, note speed, visual offset, effects, lyrics, now-playing size, and a shortcut to the Studio
 - A resume countdown after pausing (also for Spotify-synced runs) and a live scoreboard of your score against your personal best
 - Practice mode at 0.5×, 0.75×, 1× (no music)
-- **Mods**: Mirror, Random, Hidden, Sudden, Sudden Death, Perfect (song select → Mods, or <kbd>F1</kbd>)
+- **Mods** (song select → Mods, or <kbd>F1</kbd>): 15 mods in four kinds. **Chart:** Double Trouble, Hold Hunter, Mirror, Shuffle. **Runtime:** Switcheroo, Hyper, Fade, Stealth, Sudden, Chaos. **Scoring:** Precision, Sudden Death, Perfect, No Fail. **Cosmetic:** Flash. Each has settings, there are presets and a seed, and mods that change the rules get their own records
 - **Playlist marathon**: play a playlist, album or Local charts as one run. Scores add up, the combo carries over from song to song as a *chain*, and songs without charts are generated as you go
+- **Playlist Architect** (sidebar → Architect, or *Arrange…* on a playlist): re-orders a playlist along an energy curve you draw, or for smooth flow, discovery, party, chill or a coherent shuffle. It has constraints, a before/after flow timeline, and saves as a new playlist or reorders in place with a snapshot to restore\*
 - **Ghost rival**: race a recorded run of the same chart (your best recorded run, your previous attempt, or any of the last few), with marks where it pressed, a live score gap and a comparison on the results screen\*
 - **Performance analytics**: a timing graph, a section breakdown and accuracy over attempts on the results screen; *Stats for this chart* in song select; a *Progress* page with totals, play time, recent form and timing drift\*
 - **Achievements** (sidebar → Progress): 23 local achievements for milestones, skill, charts and variety, with visible progress. Some unlock cosmetics already in the app: the Diamonds and Neon skins, the Spectrum, Horizon and Aurora environments, and the Sunset Synth, Arcade Rainbow and Showtime presets\*
@@ -119,7 +120,9 @@ You browse your music, open a song, and play it on a four-lane playfield while S
 - **Random song**: the dice button (or F2) in song select; double-click a playlist, album or Liked Songs to start a random song from it
 - **Home** with the song on air, shortcuts, recent plays and fresh charts; **search** (play any song without saving it); **library** with Local charts and Liked Songs up front, filters, sort, grid/list and a Play-in-Mania button on every playlist and album
 - Liked Songs, playlists (loads every page, capped at 10,000 songs)\*, albums (up to 100 tracks), artists
-- Queue page and a full player bar
+- Queue page and a full player bar; drag to reorder songs you queued\*
+- Right-click menus everywhere (play next, add to queue or playlist, rename and duplicate your playlists, copy links), Ctrl/Shift multi-select and drag to reorder your own playlists\*. Each can be switched off in Settings → Interface
+- Precise sliders: scroll, Shift-drag, or double-click to type a value
 - Song previews (Spotify's own 30 s clips): on hover in track lists, and for the **selected** song in song select
 - Plays songs inside their playlist or album\*
 - One-click **Classic Spotify** switch
@@ -282,9 +285,27 @@ Then delete `%APPDATA%\spicetify\CustomApps\spotify-mania` and `%APPDATA%\spicet
 
 Songs started from a playlist or album play **inside** it, so Spotify continues with the list afterwards.
 
-**Mods** (song select → *Mods*, or <kbd>F1</kbd>): Mirror and Random rearrange lanes; Hidden fades notes out before the line and Sudden makes them appear late; Sudden Death fails the run at the first miss and Perfect at anything below Perfect. Runs with lane or visual mods still count toward personal bests; failed runs don't.
+**Mods** (song select → *Mods*, or <kbd>F1</kbd>):
+- **Chart mods** change the notes before you play: Double Trouble adds notes on real onsets, Hold Hunter turns taps with room into holds, Mirror flips the lanes, Shuffle rearranges them (random, swapped hands or rotation). The stored chart is never changed; the result is validated, and if a mod can't make a playable chart you're told which one.
+- **Runtime mods** change play as it happens: Hyper (faster scroll; timing unchanged), Fade, Stealth (fades more as the song goes on), Sudden, Switcheroo (the lane layout changes at musical boundaries, never during a hold, announced on the playfield), Chaos (a seeded sequence of Fade, Sudden and speed changes, each announced before it starts).
+- **Scoring mods:** Precision (tighter windows, shown in ms), Sudden Death, Perfect, No Fail (with a fail mod: keep playing and see where you would have failed).
+- **Cosmetic:** Flash (beat pulses, soft by default).
+
+Conflicting mods explain why and let you choose; nothing is turned off silently. Mirror, Hyper, Fade, Stealth, Sudden, Sudden Death, Perfect and Flash share your normal records, and the mods are noted on the run. Mods that change the chart or the rules (Double Trouble, Hold Hunter, Shuffle, Switcheroo, Chaos, Precision, No Fail) get their own personal bests and ghosts, keyed by their settings and seed. The same seed always gives the same result. Ghosts store the full mod setup, so a modded run can be replayed. Practice has its own mod selection. *Inspect with my mods* in Charts shows the transformed chart read-only. Presets come built in (Classic, Challenge, Speed, Chaos, Precision, Visual), and you can save, rename, duplicate, delete, export or import your own.
 
 **Marathon:** open a playlist, album or Local charts in song select and press **Marathon**. Choose the difficulty, how many songs (5, 10, 20 or the whole list) and the order. Each song uses its chart at that difficulty (or the nearest one), and songs without charts are generated from Spotify's analysis while you play the one before. Between songs you see your result and the running total. A miss, a skipped song or a fail breaks the chain. In the pause menu, *Skip song* moves on and *End marathon* goes to the summary.
+
+**Playlist Architect:** uses only real data:
+- Playlist metadata: artists, albums and durations.
+- Spotify's audio analysis summary per song, the same analysis the chart generator reads. Energy is an estimate from loudness, attack density and tempo; key is used only where Spotify is confident.
+- Your plays and charts in spotify!mania, used for familiarity in Discovery.
+- No genre data.
+
+The optimiser follows the target curve and keeps tempo, key and energy changes small between neighbours. It respects your rules: keep in place, lock first/last, keep together, album runs, keep artists apart, start/middle/end sections. The same seed always gives the same order. Nothing changes in Spotify until you confirm.
+- *Save as new playlist* leaves the original alone.
+- *Reorder this playlist* (your own playlists) saves the current order first, moves the fewest rows, and reads the playlist back to check.
+- *Remove duplicates* also takes a snapshot first.
+- *Restore a previous order* puts a saved order back.
 
 **Ghost rival:** every real run (not practice, slowed down, interrupted or failed) is recorded as the judgements it received: the note, its judgement and its timing. Per chart, your best recorded run and the 4 most recent are kept, for the last 40 charts played. On your next run you race one of them:
 - Marks show where the ghost pressed (or a ring at the receptor). They are drawn under your notes in its judgement colours, with a cross where it missed.
@@ -442,7 +463,7 @@ npm run install-app  # copy dist into %APPDATA%\spicetify, then: spicetify apply
 
 - **Without Spotify:** after `npm run build`, open `dist/standalone/index.html` in a browser to play the built-in charts on a simulated clock.
 - `npm run typecheck` copies Spicetify's type definitions from your local install into `types/spicetify.d.ts` (not committed). Set `SPICETIFY_TYPES` if they're elsewhere.
-- The test suite (222 tests) covers judging, scoring, holds, game state, timing and sync, chart validation and parsing, the generator, settings, the look model, presets, lyrics providers and more.
+- The test suite (246 tests) covers judging, scoring, holds, game state, timing and sync, chart validation and parsing, the generator, settings, the look model, presets, lyrics providers and more.
 
 **Reporting a bug:** open an issue at **[github.com/AirJunior/spotify-mania/issues](https://github.com/AirJunior/spotify-mania/issues)** with what you did, what you expected, what happened, your Spotify and Spicetify versions (`spicetify -v`), and the **Diagnostics → Copy report** output. The report includes your settings, app and Spotify versions and the name of the list you had open; read it before posting publicly.
 

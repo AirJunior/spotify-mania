@@ -152,7 +152,7 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
   { id: "charts-10", title: "Collector", desc: "Complete 10 different charts.", group: "Charts", target: 10, value: (s) => s.charts.length },
   { id: "styles-3", title: "Style Hopper", desc: "Complete generated charts in 3 different styles.", group: "Variety", target: 3, value: (s) => s.styles.length },
   { id: "mod-clear", title: "Modded", desc: "Complete a song with any mod on.", group: "Variety", target: 1, value: (s) => s.modClears.length },
-  { id: "blind", title: "Sixth Sense", desc: "Complete a song with Hidden or Sudden.", group: "Variety", target: 1, value: (s) => Number(s.modClears.includes("hidden") || s.modClears.includes("sudden")) },
+  { id: "blind", title: "Sixth Sense", desc: "Complete a song with Hidden or Sudden.", group: "Variety", target: 1, value: (s) => Number(["hidden", "fade", "stealth", "sudden"].some((m) => s.modClears.includes(m))) },
   { id: "marathon", title: "Marathon Runner", desc: "Finish a marathon of 5+ songs, clearing at least 5.", group: "Variety", target: 1, value: (s) => s.marathons, reward: { kind: "preset", id: "theme-rainbow", label: "Arcade Rainbow theme" } },
   { id: "chain-300", title: "Chain Reaction", desc: "Reach a 300 chain in a marathon (combo carried across songs).", group: "Variety", target: 300, value: (s) => s.bestChain },
 ];

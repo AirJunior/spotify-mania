@@ -214,3 +214,42 @@ export function melodicContour(segments: Rec[], chroma: (number[] | null)[]): nu
   }
   return out;
 }
+
+/** Track-level figures from the same Spotify analysis payload (used by the Playlist Architect). */
+export interface TrackSummary {
+  /** BPM and Spotify's confidence in it (0–1). */
+  tempo: number | null;
+  tempoConfidence: number;
+  /** Overall loudness (dB, about −30…0). */
+  loudness: number | null;
+  /** Pitch class 0–11 (C…B) and mode (1 major, 0 minor), with Spotify's confidence; key −1 = unknown. */
+  key: number;
+  mode: number;
+  keyConfidence: number;
+  /** Strong attacks per second (segments whose loudness jumps ≥ 6 dB). */
+  attackRate: number;
+  durationMs: number;
+}
+
+export function trackSummaryFromAnalysis(raw: unknown): TrackSummary | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const track = (r["track"] && typeof r["track"] === "object" ? r["track"] : {}) as Record<string, unknown>;
+  const segs = Array.isArray(r["segments"]) ? (r["segments"] as Record<string, unknown>[]) : [];
+  const n = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+  const durationMs = n(track["duration"], 0) * 1000 || segs.reduce((a, s) => Math.max(a, (n(s["start"], 0) + n(s["duration"], 0)) * 1000), 0);
+  if (!durationMs && !segs.length) return null;
+  const strong = segs.filter((s) => n(s["loudness_max"], -60) - n(s["loudness_start"], -60) >= 6).length;
+  const tempo = n(track["tempo"], 0);
+  const loud = track["loudness"];
+  return {
+    tempo: tempo > 0 ? tempo : null,
+    tempoConfidence: n(track["tempo_confidence"], 0),
+    loudness: typeof loud === "number" && Number.isFinite(loud) ? loud : null,
+    key: n(track["key"], -1),
+    mode: n(track["mode"], -1),
+    keyConfidence: n(track["key_confidence"], 0),
+    attackRate: durationMs ? strong / (durationMs / 1000) : 0,
+    durationMs,
+  };
+}

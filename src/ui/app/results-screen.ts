@@ -6,7 +6,6 @@ import { type RunResult } from "../game-screen.ts";
 
 import type { AppContext } from "./context.ts";
 import { mountBackground } from "../../customize/backgrounds.ts";
-import { modsLabel } from "../../core/gameplay/mods.ts";
 import { encodeShareCode } from "../../charts/share-code.ts";
 import { copyText } from "./spotify-charts.ts";
 import { unlockNotice } from "./achievements-screen.ts";
@@ -68,10 +67,12 @@ export function mountResults(ctx: AppContext, c: HTMLElement, r: RunResult): () 
       el(
         "div",
         { className: "smania-results-body" },
-        el("div", { className: "smania-kicker" }, `${r.practice ? `Practice ${r.rate}× · ` : ""}${r.chart.meta.difficulty}${r.chart.meta.generated ? " · Generated chart" : ""}${r.mods.length ? ` · ${modsLabel(r.mods)}` : ""}`),
+        el("div", { className: "smania-kicker" }, `${r.practice ? `Practice ${r.rate}× · ` : ""}${r.chart.meta.difficulty}${r.chart.meta.generated ? " · Generated chart" : ""}${r.modLabel ? ` · ${r.modLabel}` : ""}`),
         el("h1", { className: "smania-detail-title" }, r.chart.meta.title),
         el("div", { className: "smania-detail-sub" }, r.track ? `Synced to ${r.track.title} · ${r.track.artists}` : r.chart.meta.artist),
         r.failed ? el("p", { className: "smania-note is-error" }, `Failed by ${r.mods.includes("perfect") ? "Perfect" : "Sudden Death"}: the run ended at the first ${r.mods.includes("perfect") ? "non-perfect hit" : "miss"}.`) : "",
+        r.modIdentity ? el("p", { className: "smania-set-desc" }, `Mod records: ${r.modIdentity}. These mods change the rules or the chart, so this run has its own personal best and ghosts, separate from normal play.`) : "",
+        r.wouldFailAt !== null ? el("p", { className: "smania-note" }, `No Fail: you would have failed at ${Math.floor(r.wouldFailAt / 60000)}:${String(Math.floor((r.wouldFailAt % 60000) / 1000)).padStart(2, "0")}.`) : "",
         !r.failed && r.endedEarly ? el("p", { className: "smania-note" }, "The song ended before the chart, so the notes left counted as misses (the run still counts toward your personal best).") : "",
         el("div", { className: "smania-results-score" }, r.score.toLocaleString("en-US")),
         el(

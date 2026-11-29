@@ -1,3 +1,4 @@
+import { overlayHost } from "./dom.ts";
 // The app's own colour picker (a saturation/brightness square, a hue bar and a
 // hex field). It replaces <input type="color">, whose native dialog depends on
 // Spotify's embedded browser and can stop opening after a Spotify update.
@@ -91,7 +92,11 @@ export function colorInput(label: string, opts: { inline?: boolean } = {}): Colo
   square.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     square.focus();
-    square.setPointerCapture(e.pointerId);
+    try {
+      square.setPointerCapture(e.pointerId); // keeps the drag going outside the square
+    } catch {
+      /* no capturable pointer (synthetic events): the drag still works inside the square */
+    }
     fromPointer(e);
     const move = (ev: PointerEvent) => fromPointer(ev);
     const up = () => {
@@ -142,7 +147,7 @@ export function colorInput(label: string, opts: { inline?: boolean } = {}): Colo
   const openFloating = () => {
     if (closeFloating) return closeFloating();
     panel.classList.add("is-floating");
-    document.body.append(panel);
+    overlayHost().append(panel);
     const r = swatch.getBoundingClientRect();
     const pr = panel.getBoundingClientRect();
     const left = Math.min(window.innerWidth - pr.width - 8, Math.max(8, r.left));

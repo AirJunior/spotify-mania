@@ -3,11 +3,13 @@
 // settings, diagnostics). Spotify's native chrome is hidden by the theme.
 
 import type { ChartLibrary, ChartRecord } from "../charts/chart-library.ts";
-import { bindContextMenu, closeContextMenu, copy, openContextMenu } from "../ui/context-menu.ts";
+import { bindContextMenu, closeContextMenu, copy, openContextMenu, setMenusEnabled } from "../ui/context-menu.ts";
 import { checkForUpdate, skipVersion } from "../integration/update-check.ts";
 import { CHANGELOG_URL, REPO_URL } from "../app/version.ts";
 import { getSettings } from "../settings/settings.ts";
 import { collectionMenu } from "./menus.ts";
+import { album as catalogAlbum, artist as catalogArtist } from "../integration/spicetify/catalog.ts";
+import { SpotifyPlaylistEditor } from "../integration/spicetify/playlist-edit.ts";
 import type { CatTrack } from "../integration/spicetify/catalog.ts";
 import { controls } from "../integration/spicetify/controls.ts";
 import type { LibrarySource } from "../integration/spicetify/library.ts";
@@ -34,6 +36,8 @@ export interface ShellDeps {
   chartLib: ChartLibrary;
   /** Spotify's history: only used to open Spotify's own settings and Classic mode. */
   history: { push?: (p: string) => void } | null;
+  /** Playlist Architect: playlist editing and per-track analysis summaries (Spotify only). */
+  architect?: import("./architect-page.ts").ArchitectDeps;
   /** Everything the embedded game app needs (environment, analysis, lyrics…). */
   app: Omit<GameAppOptions, "chartLibrary" | "onScreen" | "library" | "playback" | "preview">;
 }
@@ -42,6 +46,7 @@ const NAV: { v: Route["v"]; label: string; key: string }[] = [
   { v: "home", label: "Home", key: "H" },
   { v: "search", label: "Search", key: "/" },
   { v: "library", label: "Library", key: "" },
+  { v: "architect", label: "Architect", key: "" },
   { v: "play", label: "Play", key: "" },
   { v: "charts", label: "Charts", key: "" },
   { v: "achievements", label: "Progress", key: "" },
@@ -250,6 +255,14 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
     chartCount: (uri) => chartCounts.get(uri) ?? 0,
     chartsFor: (uri) => chartsByTrack.get(uri) ?? [],
     nowPlayingUri: () => d.playback.snapshot().track?.uri ?? null,
+    playlists: async () => (await libraryItems(d.library)).filter((i) => i.type === "playlist").map((i) => ({ uri: i.uri, name: i.name })),
+    tracksOf: async (uri, kind) => {
+      if (kind === "album") return (await catalogAlbum(uri)).tracks.filter((t) => t.playable).map((t) => t.uri);
+      if (kind === "artist") return (await catalogArtist(uri)).tracks.filter((t) => t.playable).map((t) => t.uri);
+      const list = kind === "collection" ? { id: "liked", name: "Liked Songs", kind: "liked" as const } : { id: uri, uri, name: "", kind: "playlist" as const };
+      return (await d.library.tracks(list)).map((t) => t.uri);
+    },
+    createPlaylist: (name) => (d.architect?.editor ?? new SpotifyPlaylistEditor()).create(name),
     preview: d.preview,
     toast: (msg, error = false) => {
       toastEl.textContent = msg;
@@ -301,6 +314,7 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
   const railResize = new ResizeObserver(() => placeIndicator());
   railResize.observe(shell.querySelector(".sm-rail")!);
   railResize.observe(railLists);
+  setMenusEnabled(() => getSettings().uiMenus);
   const render = (r: Route) => {
     closeContextMenu(false);
     d.preview?.stop();
@@ -323,7 +337,7 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
     pageHost.replaceChildren();
     pageHost.scrollTop = 0;
     const page = PAGES[r.v] ?? PAGES.home!;
-    disposePage = page(pageHost, { ctx, library: d.library, playback: d.playback, chartLib: d.chartLib }, r);
+    disposePage = page(pageHost, { ctx, library: d.library, playback: d.playback, chartLib: d.chartLib, architect: d.architect ?? null }, r);
   };
   const unsub = router.subscribe(render);
   void refreshCounts().then(() => render(router.route));

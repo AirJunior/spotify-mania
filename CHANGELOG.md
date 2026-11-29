@@ -2,6 +2,51 @@
 
 Changes are tested by the automated suite (`npm run check`) and by driving the real app in the project's test page (headless Edge, placeholder songs, a fake Spotify). Items marked *(not yet confirmed in Spotify)* have not been run in a real Spotify session yet.
 
+## Unreleased
+
+### Interface enhancements
+- Song lists: Ctrl/Shift-click to select several songs; right-click the selection to play them next, add them to the queue or a playlist, or copy titles, links or URIs.
+- Song menus gain **Play next**, **Add to queue**, **Add to playlist ▸** (only playlists you can edit) and **Copy Spotify URI**. Playlist menus gain **Rename…** and **Duplicate…** (your own playlists), album/artist menus gain queue and playlist actions.
+- Drag to reorder songs you queued (or right-click → Move ▸) and songs in your own playlists. A snapshot is saved first, so Arrange… can restore the earlier order\*.
+- Song rows: hover ♡ (quick like) and ⋯ (menu) buttons, chart star range and your best grade, an optional compact layout; Enter or double-click plays in Mania, listens in Spotify or does nothing (your choice).
+- Settings → **Interface**: turn each of these on or off (menus, hover actions, chart info, compact rows, multi-select, drag and drop, tooltips, double-click action, which menu sections appear). Turning menus off gives you the normal right-click menu everywhere.
+- Every slider: scroll it (once focused) for one step, Shift + scroll for ten, Shift-drag for fine control, double-click to type an exact value. Volume, size and Studio sliders now move in 1 % steps.
+- Fix: the Progress page title no longer sits under Spotify's top bar (same for Marathon and the Mods panel).
+- \* Not yet confirmed in Spotify: queue moves, playlist drag, rename and duplicate use Spotify's PlayerAPI / PlaylistAPI / RootlistAPI functions found in the installed client and are tested against a fake of those APIs only. There is no API to delete a playlist, so there is no Delete item.
+
+### Mod framework
+- One registry of mods with settings, a category (chart, runtime, scoring, cosmetic), conflicts with reasons, a records class (normal, own, cosmetic) and a difficulty factor.
+- 15 mods:
+  - Chart: Double Trouble, Hold Hunter, Mirror, Shuffle (random, hands, rotate).
+  - Runtime: Switcheroo, Hyper, Fade, Stealth, Sudden, Chaos.
+  - Scoring: Precision, Sudden Death, Perfect, No Fail.
+  - Cosmetic: Flash.
+  - The old Random and Hidden carry over as Shuffle and Fade.
+- Chart pipeline: structure first, then lanes; never mutates the stored chart; validates the result (a clear error names the mod instead of falling back); deterministic; cached by chart content, mod settings, seed and transform version. A note map keeps records and ghosts aligned.
+- Runtime: per-frame renderer state for scroll speed, adjustable fade and sudden zones (Stealth grows with song progress), beat flashes (soft by default and under reduced motion), and on-playfield announcements for Switcheroo switches and the next Chaos change.
+- Records: mods that change the chart or the rules get their own personal bests, ghosts and history (keyed by settings, seed and transform version); others share normal records with the mods noted on the run. No Fail shows where you would have failed. Ghosts store the full mod setup, and replaying a modded ghost rebuilds the same chart (tested).
+- Mods screen (song select → Mods, F1):
+  - Tiles by category with search, and separate selections for play and practice.
+  - Each mod's settings, live judgement windows for Precision, conflicts with "use this instead".
+  - Combination badges, difficulty, which records it uses, warnings, seed with dice.
+  - Before/after lane preview of the selected chart.
+  - Presets: 6 built-in; save, rename, duplicate, delete, export and import your own.
+- Charts: *Inspect with my mods* (read-only).
+- Fix: menus, dialogs and the colour picker now open inside the themed app, so they use your theme's colours and fonts.
+- Not present in this project, so not integrated: a Practice Lab, a Chart Editor, Song DNA and chart personalities (practice mode, the chart inspector and ghosts were used instead).
+
+### Playlist Architect
+- New page (sidebar → **Architect**, *Arrange…* on a playlist page, or right-click a playlist). It shows the proposed order with movement badges, a flow timeline (energy per song, as wide as its running time, against the target and the original order), before/after metrics (curve fit, smooth tempo, key-compatible neighbours, artist repeats, biggest drop) and a plain explanation of the arrangement and its data.
+- Modes: Energy curve (draw it: drag points, add or remove them, presets: gradual build, waves, constant high, relaxed, cooldown; smoothness), Flow, Discovery, Party, Chill, Coherent shuffle, Custom (your weights). Seeded and reproducible; *Regenerate* tries another seed; *Undo* steps back through proposals.
+- Rules: keep in place (or exclude), lock first or last, keep together, keep album runs together, no artist back to back, keep artists apart, place in the start, middle or end. They are checked on the result, and contradictions are listed.
+- Apply:
+  - Preview: plays the first song and queues the next 49 in this order.
+  - Save as new playlist.
+  - Reorder this playlist: confirmation, a snapshot first, the fewest moves, then read back to verify.
+  - Restore a previous order.
+- Tools: exact duplicates (removable, after a snapshot) and likely other versions (listed only); compare with another playlist (in both, only here, missing here) and create a playlist from any of those lists; saved arrangement presets.
+- Data: Spotify's analysis summary per song (tempo, loudness, key and mode with confidence, attack density) from the same request the chart generator uses, cached on this computer. Energy is an estimate, not an audio measurement; no genre data. Playlist editing uses Spotify's own PlaylistAPI and RootlistAPI, checked at runtime. *(Not yet confirmed in Spotify: writes were tested against a stand-in of those APIs.)*
+
 ## 0.2.1 · 2026-11-29
 
 - Fix: colour pickers in the Studio stopped opening. They used the browser's built-in colour dialog, which depends on Spotify's embedded browser and can stop working after a Spotify update. They are now the app's own picker: a saturation/brightness square, a hue bar and a hex field, with arrow keys on the square, Esc to close, and the same behaviour everywhere (colour tokens, background colours, custom lyrics colour).

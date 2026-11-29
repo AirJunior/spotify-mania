@@ -8,12 +8,14 @@ import { openChartStore } from "../charts/chart-store.ts";
 import { createTestCharts } from "../charts/test-chart.ts";
 import { SpotifyLibrary } from "../integration/spicetify/library.ts";
 import { SpotifyPlayback } from "../integration/spicetify/spotify-playback.ts";
-import { rhythmFromSpotifyAnalysis } from "../integration/spicetify/spotify-analysis.ts";
+import { rhythmFromSpotifyAnalysis, trackSummaryFromAnalysis } from "../integration/spicetify/spotify-analysis.ts";
+import { SpotifyPlaylistEditor } from "../integration/spicetify/playlist-edit.ts";
 import { spotifyPreviewEnv, wireSpotifyPreviewStops } from "../integration/spicetify/preview-source.ts";
 import { probeAudioAnalysis, startLiveMonitor, staticChecks, trackSnapshot } from "../integration/spicetify/probe.ts";
 import { getPreviewPlayer } from "../preview/preview-player.ts";
 import { mountLyricsView } from "../shell/lyrics-view.ts";
 import { mountShell } from "../shell/shell.ts";
+import { bindPreciseRanges } from "../ui/precise-range.ts";
 import type { EnvironmentProbe, NowPlayingSource } from "../ui/game-app.ts";
 
 const nowPlaying: NowPlayingSource = {
@@ -53,6 +55,7 @@ function AppShell(): unknown {
     if (!root) return undefined;
     installErrorCollector();
     root.classList.add("is-spotify");
+    bindPreciseRanges(root.ownerDocument);
     const preview = getPreviewPlayer(spotifyPreviewEnv);
     wireSpotifyPreviewStops(preview);
     return mountShell(root, {
@@ -61,6 +64,7 @@ function AppShell(): unknown {
       preview,
       chartLib,
       history: Spicetify.Platform?.History ?? null,
+      architect: { editor: new SpotifyPlaylistEditor(), summary: async (uri: string) => (typeof Spicetify.getAudioData === "function" ? trackSummaryFromAnalysis(await Spicetify.getAudioData(uri)) : null) },
       app: {
         nowPlaying,
         environment,

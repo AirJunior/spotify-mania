@@ -2,7 +2,7 @@
 // persistence. Every value read from storage goes through sanitizeSettings, so
 // corrupt or outdated data can never reach the game.
 
-import { sanitizeMods, type ModId } from "../core/gameplay/mods.ts";
+import { emptySelection, sanitizeSelection, type ModSelection } from "../core/mods/registry.ts";
 import { DEFAULT_WINDOWS, validateWindows, type JudgementWindows } from "../core/judgement/judgement.ts";
 import { DEFAULT_SKIN, SKIN_IDS } from "../render/skins/index.ts";
 
@@ -27,8 +27,9 @@ export interface Settings {
   practiceRate: number;
   /** Style used when generating charts (balanced, rhythm, melodic, technical, flow). */
   chartStyle: "balanced" | "rhythm" | "melodic" | "technical" | "flow";
-  /** Game modifiers for the next runs (see core/gameplay/mods). */
-  mods: ModId[];
+  /** Mods for normal runs, and separately for practice (see core/mods). */
+  mods: ModSelection;
+  practiceMods: ModSelection;
   /** Playlist marathon: difficulty, number of songs (0 = all) and order. */
   marathonDifficulty: "Beginner" | "Easy" | "Normal" | "Hard" | "Expert";
   marathonLength: number;
@@ -131,6 +132,20 @@ export interface Settings {
   lyricsFullscreen: boolean;
   /** Check GitHub once a day for a newer version (notice in the sidebar). */
   updateCheck: boolean;
+  /** Interface enhancements (song lists, menus, queue, playlists). */
+  uiMenus: boolean;
+  uiHoverActions: boolean;
+  uiRowInfo: boolean;
+  uiCompactRows: boolean;
+  uiMultiSelect: boolean;
+  uiDoubleClick: "mania" | "listen" | "none";
+  uiTooltips: boolean;
+  uiDragDrop: boolean;
+  /** Optional menu items. */
+  uiMenuCopy: boolean;
+  uiMenuPlaylists: boolean;
+  uiMenuLiked: boolean;
+  uiMenuArchitect: boolean;
   /** Enabled lyrics providers in priority order. */
   lyricsProviders: ("amll" | "spotify" | "lrclib")[];
 }
@@ -148,7 +163,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   resumeCountdownMs: 2000,
   practiceRate: 0.75,
   chartStyle: "balanced",
-  mods: [] as ModId[],
+  mods: emptySelection(),
+  practiceMods: emptySelection(),
   marathonDifficulty: "Normal",
   marathonLength: 10,
   marathonShuffle: false,
@@ -221,6 +237,18 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   lyricsInactive: 0.35,
   lyricsArtwork: true,
   updateCheck: true,
+  uiMenus: true,
+  uiHoverActions: true,
+  uiRowInfo: true,
+  uiCompactRows: false,
+  uiMultiSelect: true,
+  uiDoubleClick: "mania",
+  uiTooltips: true,
+  uiDragDrop: true,
+  uiMenuCopy: true,
+  uiMenuPlaylists: true,
+  uiMenuLiked: true,
+  uiMenuArchitect: true,
   lyricsFullscreen: true,
   lyricsProviders: ["amll", "spotify", "lrclib"] as ("amll" | "spotify" | "lrclib")[],
 });
@@ -268,7 +296,7 @@ export const LIMITS = {
 
 /** Settings grouped for per-category reset. */
 export const CATEGORIES: Record<string, (keyof Settings)[]> = {
-  gameplay: ["scrollSpeed", "windows", "countdownMs", "resumeCountdownMs", "practiceRate", "chartStyle", "mods", "marathonDifficulty", "marathonLength", "marathonShuffle"],
+  gameplay: ["scrollSpeed", "windows", "countdownMs", "resumeCountdownMs", "practiceRate", "chartStyle", "mods", "practiceMods", "marathonDifficulty", "marathonLength", "marathonShuffle"],
   timing: ["audioOffsetMs", "visualOffsetMs"],
   playfield: ["laneGap", "hitLine", "playfieldX", "hudScale", "nowPlayingScale", "laneWidth", "heightRatio", "laneOpacity", "noteScale", "noteSkin", "holdStyle", "laneBackgrounds"],
   effects: ["effects", "hitEffects", "particles", "glow", "showJudgement", "showOffset", "showCombo", "showScore", "showAccuracy", "judgementScale", "judgementY", "comboY", "judgementX", "comboX", "scoreSide", "scoreAlign", "showScoreboard", "beatPulse", "ghostSource", "ghostMarks", "ghostOpacity", "ghostCompare"],
@@ -277,6 +305,7 @@ export const CATEGORIES: Record<string, (keyof Settings)[]> = {
   controls: ["bindings"],
   music: ["hoverPreviews", "previewVolume", "showLyricsInGame"],
   general: ["updateCheck"],
+  interface: ["uiMenus", "uiHoverActions", "uiRowInfo", "uiCompactRows", "uiMultiSelect", "uiDoubleClick", "uiTooltips", "uiDragDrop", "uiMenuCopy", "uiMenuPlaylists", "uiMenuLiked", "uiMenuArchitect"],
   lyrics: ["lyricsMode", "lyricsSize", "lyricsAlign", "lyricsFont", "lyricsBlur", "lyricsDim", "lyricsMotion", "lyricsScroll", "lyricsResume", "lyricsSpacing", "lyricsHighlight", "lyricsColor", "lyricsInactive", "lyricsArtwork", "lyricsFullscreen", "lyricsProviders"],
 };
 
@@ -369,7 +398,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     hoverPreviews: oneOf(r.hoverPreviews, ["off", "paused", "always"] as const, d.hoverPreviews),
     previewVolume: clamp(r.previewVolume, LIMITS.previewVolume, d.previewVolume),
     showLyricsInGame: bool(r.showLyricsInGame, d.showLyricsInGame),
-    mods: sanitizeMods(r.mods),
+    mods: sanitizeSelection(r.mods),
+    practiceMods: sanitizeSelection(r.practiceMods),
     marathonDifficulty: oneOf(r.marathonDifficulty, ["Beginner", "Easy", "Normal", "Hard", "Expert"] as const, d.marathonDifficulty),
     marathonLength: [0, 5, 10, 20].includes(r.marathonLength as number) ? (r.marathonLength as number) : d.marathonLength,
     marathonShuffle: bool(r.marathonShuffle, d.marathonShuffle),
@@ -391,6 +421,18 @@ export function sanitizeSettings(raw: unknown): Settings {
     lyricsFullscreen: bool(r.lyricsFullscreen, d.lyricsFullscreen),
     lyricsProviders: providers(r.lyricsProviders, d.lyricsProviders),
     updateCheck: bool(r.updateCheck, d.updateCheck),
+    uiMenus: bool(r.uiMenus, d.uiMenus),
+    uiHoverActions: bool(r.uiHoverActions, d.uiHoverActions),
+    uiRowInfo: bool(r.uiRowInfo, d.uiRowInfo),
+    uiCompactRows: bool(r.uiCompactRows, d.uiCompactRows),
+    uiMultiSelect: bool(r.uiMultiSelect, d.uiMultiSelect),
+    uiDoubleClick: oneOf(r.uiDoubleClick, ["mania", "listen", "none"] as const, d.uiDoubleClick),
+    uiTooltips: bool(r.uiTooltips, d.uiTooltips),
+    uiDragDrop: bool(r.uiDragDrop, d.uiDragDrop),
+    uiMenuCopy: bool(r.uiMenuCopy, d.uiMenuCopy),
+    uiMenuPlaylists: bool(r.uiMenuPlaylists, d.uiMenuPlaylists),
+    uiMenuLiked: bool(r.uiMenuLiked, d.uiMenuLiked),
+    uiMenuArchitect: bool(r.uiMenuArchitect, d.uiMenuArchitect),
   };
 }
 

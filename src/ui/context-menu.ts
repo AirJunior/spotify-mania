@@ -1,3 +1,4 @@
+import { overlayHost } from "./dom.ts";
 // The one context menu used everywhere (songs, lists, charts, presets…).
 //
 // - Opens at the pointer (or under the focused element from the keyboard: the
@@ -28,6 +29,12 @@ export interface MenuItem {
 }
 export type MenuEntry = MenuItem | "-";
 export type MenuBuilder = (target: HTMLElement, at: { x: number; y: number }) => MenuEntry[] | null | Promise<MenuEntry[] | null>;
+
+/** Global switch (Settings → Interface → Right-click menus): off = the browser's own menu everywhere. */
+let enabled: () => boolean = () => true;
+export function setMenusEnabled(fn: () => boolean): void {
+  enabled = fn;
+}
 
 let current: { root: HTMLElement; layers: HTMLElement[]; restore: HTMLElement | null; cleanup: () => void } | null = null;
 
@@ -178,7 +185,7 @@ export function openContextMenu(x: number, y: number, entries: MenuEntry[], opts
     });
     menu.style.left = "0px";
     menu.style.top = "0px";
-    document.body.append(menu);
+    overlayHost().append(menu);
     layers[depth] = menu;
     place(menu, ax, ay, flip);
     return menu;
@@ -240,6 +247,7 @@ export function bindContextMenu(container: HTMLElement, build: MenuBuilder, sele
     } else target.classList.remove("is-menu-target");
   };
   const onContext = (e: MouseEvent) => {
+    if (!enabled()) return;
     const target = targetOf(e.target);
     if (!target) return;
     e.preventDefault();
@@ -247,7 +255,7 @@ export function bindContextMenu(container: HTMLElement, build: MenuBuilder, sele
     void open(target, e.clientX, e.clientY);
   };
   const onKey = (e: KeyboardEvent) => {
-    if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) return;
+    if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) || !enabled()) return;
     const target = targetOf(e.target);
     if (!target) return;
     e.preventDefault();
@@ -261,7 +269,7 @@ export function bindContextMenu(container: HTMLElement, build: MenuBuilder, sele
     press = null;
   };
   const onDown = (e: PointerEvent) => {
-    if (e.pointerType !== "touch") return;
+    if (e.pointerType !== "touch" || !enabled()) return;
     const target = targetOf(e.target);
     if (!target) return;
     cancelPress();

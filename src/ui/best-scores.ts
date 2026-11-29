@@ -33,6 +33,8 @@ export interface RunSummary {
   off?: number;
   /** Song time played (ms). */
   ms?: number;
+  /** Mods on this run ("MR HY"), when there were any. */
+  mods?: string;
 }
 
 export interface BestRecord {
