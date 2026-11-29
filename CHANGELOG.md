@@ -2,6 +2,11 @@
 
 Changes are tested by the automated suite (`npm run check`) and by driving the real app in the project's test page (headless Edge, placeholder songs, a fake Spotify). Items marked *(not yet confirmed in Spotify)* have not been run in a real Spotify session yet.
 
+## 0.2.1 · 2026-11-29
+
+- Fix: colour pickers in the Studio stopped opening. They used the browser's built-in colour dialog, which depends on Spotify's embedded browser and can stop working after a Spotify update. They are now the app's own picker: a saturation/brightness square, a hue bar and a hex field, with arrow keys on the square, Esc to close, and the same behaviour everywhere (colour tokens, background colours, custom lyrics colour).
+- README: download links, live release badges and a "New in 0.2.0" overview.
+
 ## 0.2.0 · 2026-11-28
 
 ### Updates

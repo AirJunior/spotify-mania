@@ -18,6 +18,7 @@ import { chartSignal, EnvironmentRenderer } from "../render/environment.ts";
 import { envConfig } from "../ui/environment-setup.ts";
 import { lockedBy, readProgress, type RewardKind } from "../progress/achievements.ts";
 import { bindContextMenu, type MenuEntry } from "../ui/context-menu.ts";
+import { colorInput } from "../ui/color-picker.ts";
 
 /** Lock state of an earnable cosmetic: the achievement that unlocks it, or null when available. */
 const lockOf = (kind: RewardKind, id: string) => lockedBy(readProgress(), kind, id);
@@ -280,7 +281,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
       const sw = el("span", { className: "sms-swatch" });
       const text = el("input", { type: "text", className: "sms-hex", spellcheck: "false", "aria-label": `${t.label} colour` });
       const linkInfo = el("span", { className: "sms-link" });
-      const picker = el("input", { type: "color", "aria-label": `${t.label} picker` });
+      const picker = colorInput(t.label, { inline: true });
       const alpha = el("input", { type: "range", min: 0, max: 1, step: 0.01, "aria-label": `${t.label} opacity` });
       const formats = el("div", { className: "sms-formats" });
       const linkSel = el("select", { className: "sms-select", "aria-label": `${t.label} link` }, el("option", { value: "" }, "Fixed colour"), ...TOKENS.filter((o) => o.id !== t.id).map((o) => el("option", { value: o.id }, `Linked to ${o.label}`)));
@@ -420,7 +421,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
   const colourField = (key: "color" | "color2", label: string, desc: string, show: () => boolean): Def => ({
     ...fDef("bg", key, "backgrounds", label, desc),
     build() {
-      const p = el("input", { type: "color", "aria-label": label });
+      const p = colorInput(label);
       const text = el("input", { type: "text", className: "sms-hex", spellcheck: "false", "aria-label": `${label} value` });
       p.addEventListener("input", () => setField("bg", key, p.value));
       text.addEventListener("change", () => {
@@ -647,7 +648,7 @@ export function mountStudio(ctx: AppContext, c: HTMLElement): () => void {
       modified: () => ctx.settings.lyricsColor !== DEFAULT_SETTINGS.lyricsColor,
       reset: () => editSettings("reset.lyricsColor", { lyricsColor: DEFAULT_SETTINGS.lyricsColor }),
       build() {
-        const p = el("input", { type: "color", "aria-label": "Custom lyrics highlight" });
+        const p = colorInput("Custom lyrics highlight");
         p.addEventListener("input", () => editSettings("s.lyricsColor", { lyricsColor: p.value }));
         const { r, mark } = row(this, p);
         return { el: r, sync: () => ((r.hidden = ctx.settings.lyricsHighlight !== "custom"), (p.value = ctx.settings.lyricsColor), mark()) };

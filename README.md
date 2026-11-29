@@ -13,6 +13,16 @@
   <img alt="Node.js 22.18 or newer to build" src="https://img.shields.io/badge/build-Node.js%20%E2%89%A5%2022.18-9d7bff?style=flat-square&labelColor=17132b">
   <img alt="Developed on Windows 11" src="https://img.shields.io/badge/developed%20on-Windows%2011-7ec8ff?style=flat-square&labelColor=17132b">
   <img alt="Status: in development" src="https://img.shields.io/badge/status-in%20development-ff5c7a?style=flat-square&labelColor=17132b">
+  <br>
+  <a href="https://github.com/AirJunior/spotify-mania/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AirJunior/spotify-mania?style=flat-square&labelColor=17132b&color=7dffb2&label=latest"></a>
+  <a href="https://github.com/AirJunior/spotify-mania/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/AirJunior/spotify-mania/total?style=flat-square&labelColor=17132b&color=7ec8ff"></a>
+  <a href="https://github.com/AirJunior/spotify-mania/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/AirJunior/spotify-mania?style=flat-square&labelColor=17132b&color=ffb43d"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/AirJunior/spotify-mania/releases/latest"><b>⬇ Download the latest release</b></a> ·
+  <a href="#-installation"><b>Install guide</b></a> ·
+  <a href="CHANGELOG.md"><b>What's new</b></a>
 </p>
 
 <p align="center">
@@ -27,6 +37,25 @@
 
 > [!NOTE]
 > spotify!mania is an independent fan project. It is **not affiliated with, endorsed by or connected to Spotify**. It never reads or records Spotify's audio and does not bypass DRM. It plays along with Spotify's own playback.
+
+---
+
+## ✦ New in 0.2.0
+
+<!-- Demo video: drop docs/assets/media/demo.mp4 here (or paste a GitHub video link on its own line) and remove this comment. -->
+
+| | |
+|---|---|
+| 🎼 **Smarter charts**: density follows how much rhythm and melody a song really has, in five styles (Balanced, Rhythm, Melodic, Technical, Flow), with repeatable variations | 👻 **Ghost rival**: race your best recorded run or your last attempt, with a live score gap and a full comparison afterwards |
+| 🏁 **Playlist marathon**: a whole playlist as one run; scores add up and your combo carries over between songs | 📈 **Performance analytics**: early/late timing graphs, accuracy by section, progress over attempts |
+| 🎚️ **Mods**: Mirror, Random, Hidden, Sudden, Sudden Death, Perfect | 🏆 **Achievements** that unlock skins, environments and themes (nothing random, nothing for sale) |
+| 🌌 **Music-reactive environment**: Glow, Spectrum, Horizon, Aurora, in your album's colours | 🔗 **Share codes**: send a friend the exact chart as a short code |
+| 🎤 **Word-by-word lyrics** for many songs (AMLL TTML DB) | 🖱️ **Right-click menus** on songs, playlists, charts and presets |
+
+<p align="center">
+  <img src="docs/assets/screenshots/studio-environment.png" alt="Customization Studio: the music-reactive environment styles, each previewed live" width="85%">
+  <br><sub>Studio → Environment: every style previews live, drawn by the game's own renderer.</sub>
+</p>
 
 ---
 
@@ -413,7 +442,7 @@ npm run install-app  # copy dist into %APPDATA%\spicetify, then: spicetify apply
 
 - **Without Spotify:** after `npm run build`, open `dist/standalone/index.html` in a browser to play the built-in charts on a simulated clock.
 - `npm run typecheck` copies Spicetify's type definitions from your local install into `types/spicetify.d.ts` (not committed). Set `SPICETIFY_TYPES` if they're elsewhere.
-- The test suite (221 tests) covers judging, scoring, holds, game state, timing and sync, chart validation and parsing, the generator, settings, the look model, presets, lyrics providers and more.
+- The test suite (222 tests) covers judging, scoring, holds, game state, timing and sync, chart validation and parsing, the generator, settings, the look model, presets, lyrics providers and more.
 
 **Reporting a bug:** open an issue at **[github.com/AirJunior/spotify-mania/issues](https://github.com/AirJunior/spotify-mania/issues)** with what you did, what you expected, what happened, your Spotify and Spicetify versions (`spicetify -v`), and the **Diagnostics → Copy report** output. The report includes your settings, app and Spotify versions and the name of the list you had open; read it before posting publicly.
 
