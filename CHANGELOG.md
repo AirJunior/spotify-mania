@@ -2,7 +2,7 @@
 
 Changes are tested by the automated suite (`npm run check`) and by driving the real app in the project's test page (headless Edge, placeholder songs, a fake Spotify). Items marked *(not yet confirmed in Spotify)* have not been run in a real Spotify session yet.
 
-## Unreleased
+## 0.3.0 · 2026-11-29
 
 ### Interface enhancements
 - Song lists: Ctrl/Shift-click to select several songs; right-click the selection to play them next, add them to the queue or a playlist, or copy titles, links or URIs.

@@ -40,7 +40,14 @@
 
 ---
 
-## ✦ New in 0.2.0
+## ✦ New in 0.3.0
+
+- 🧭 **Playlist Architect**: reorder a playlist along an energy curve you draw, or for smooth flow, discovery, party or chill, with a before/after flow timeline and snapshots to undo\*
+- 🎛️ **Mod framework**: 15 mods (Double Trouble, Hold Hunter, Switcheroo, Hyper, Stealth, Chaos, Precision…) with settings, conflicts, presets and their own records
+- 🖱️ **Better Spotify UI**: multi-select, play next, add to playlist, rename and duplicate playlists, drag to reorder your queue and playlists\*, all switchable in Settings → Interface
+- 🎚️ **Precise sliders**: scroll, Shift-drag or double-click to type a value
+
+### New in 0.2.0
 
 <!-- Demo video: drop docs/assets/media/demo.mp4 here (or paste a GitHub video link on its own line) and remove this comment. -->
 
@@ -48,7 +55,7 @@
 |---|---|
 | 🎼 **Smarter charts**: density follows how much rhythm and melody a song really has, in five styles (Balanced, Rhythm, Melodic, Technical, Flow), with repeatable variations | 👻 **Ghost rival**: race your best recorded run or your last attempt, with a live score gap and a full comparison afterwards |
 | 🏁 **Playlist marathon**: a whole playlist as one run; scores add up and your combo carries over between songs | 📈 **Performance analytics**: early/late timing graphs, accuracy by section, progress over attempts |
-| 🎚️ **Mods**: Mirror, Random, Hidden, Sudden, Sudden Death, Perfect | 🏆 **Achievements** that unlock skins, environments and themes (nothing random, nothing for sale) |
+| 🎚️ **Mods**: Mirror, Random, Hidden, Sudden, Sudden Death, Perfect (expanded in 0.3.0) | 🏆 **Achievements** that unlock skins, environments and themes (nothing random, nothing for sale) |
 | 🌌 **Music-reactive environment**: Glow, Spectrum, Horizon, Aurora, in your album's colours | 🔗 **Share codes**: send a friend the exact chart as a short code |
 | 🎤 **Word-by-word lyrics** for many songs (AMLL TTML DB) | 🖱️ **Right-click menus** on songs, playlists, charts and presets |
 
