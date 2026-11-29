@@ -77,6 +77,8 @@ export type AppScreen = "select" | "charts" | "achievements" | "settings" | "stu
 export interface GameAppController {
   dispose(): void;
   show(screen: AppScreen): void;
+  /** Unmounts the current screen unless it's song select or results (kept so Play returns where you were). */
+  release(): void;
   /** Opens song select on a list of tracks (search results, album, playlist…), focused on one. */
   openTrackList(name: string, tracks: LibraryTrack[], focusUri?: string, contextUri?: string): void;
   /** Opens song select on Local Charts, optionally focused on one chart (its song expanded, that difficulty chosen). */
@@ -263,7 +265,17 @@ export function mountGameApp(root: HTMLElement, opts: GameAppOptions = {}): Game
 
   ctx.go.select();
   const screens: Record<AppScreen, () => void> = { select: ctx.go.select, charts: ctx.go.charts, achievements: ctx.go.achievements, settings: ctx.go.settings, studio: ctx.go.studio, diagnostics: ctx.go.diagnostics };
+  /** Frees a hidden screen (Studio previews, settings preview, charts…) while a shell page is showing. */
+  function release(): void {
+    if (screenName === "select" || screenName === "results" || screenName === "none") return;
+    disposeScreen?.();
+    disposeScreen = null;
+    host.replaceChildren();
+    screenName = "none";
+    opts.onScreen?.(screenName);
+  }
   return {
+    release,
     show: (screen) => screens[screen](),
     openTrackList: (name, tracks, focusUri, contextUri) => {
       const id = `list:${name}:${tracks.length}:${tracks[0]?.uri ?? ""}`;

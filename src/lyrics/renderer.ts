@@ -98,6 +98,9 @@ export class LyricsRenderer {
   private lastNow = 0;
   private resize: ResizeObserver | null = null;
   private needMeasure = true;
+  private ys: number[] = [];
+  /** Nothing moved in the last frame (springs settled, no word being sung). */
+  still = false;
 
   constructor(host: HTMLElement, variant: Variant, hooks: RendererHooks = {}) {
     this.variant = variant;
@@ -319,7 +322,8 @@ export class LyricsRenderer {
     const anchor = compact ? 0 : this.stageH * (this.g.centre || this.style.layout === "focus" ? 0.5 : 0.36);
     const fN = this.nodes[focus]!;
     const sc = this.style.scale;
-    const ys: number[] = new Array(this.nodes.length);
+    if (this.ys.length !== this.nodes.length) this.ys = new Array(this.nodes.length).fill(0);
+    const ys = this.ys; // reused every frame (no per-frame allocation)
     ys[focus] = (compact ? 0 : anchor - (fN.h * sc) / 2) - this.manual;
     for (let k = focus + 1; k < this.nodes.length; k++) {
       const prev = this.nodes[k - 1]!;
@@ -332,6 +336,7 @@ export class LyricsRenderer {
     const damp = 2 * Math.sqrt(stiff) * (this.style.layout === "float" ? 0.75 : 0.95);
     const vis = compact ? 1 : this.style.visible;
     const W = this.stageW;
+    let moving = false;
     for (let k = 0; k < this.nodes.length; k++) {
       const n = this.nodes[k]!;
       const target = ys[k]!;
@@ -353,7 +358,8 @@ export class LyricsRenderer {
         }
         if (Math.abs(n.target - n.y) < 0.3 && Math.abs(n.vy) < 2) (n.y = n.target), (n.vy = 0);
       } else (n.y = n.target), (n.vy = 0);
-      const settled = n.y === n.target;
+      const settled = n.y === n.target && now >= n.nextAt;
+      if (!settled || Math.abs(n.s - (n.activeNow ? sc : 1)) > 0.002) moving = true;
       if (far && settled && n.hidden) continue;
       this.applyDistance(n, d, vis);
       const ts = n.activeNow ? sc : this.style.layout === "float" ? 1 - Math.min(3, Math.abs(d)) * 0.04 : 1;
@@ -368,9 +374,13 @@ export class LyricsRenderer {
         n.el.style.visibility = hide ? "hidden" : "";
       }
     }
+    this.markStill(moving || this.style.layout === "float");
   }
 
   /** Per-line look by distance from the current line (set only when the distance changes). */
+  private markStill(moving: boolean): void {
+    this.still = !moving;
+  }
   private applyDistance(n: LineNode, d: number, vis: number): void {
     if (d === n.dist) return;
     n.dist = d;

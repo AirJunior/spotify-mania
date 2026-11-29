@@ -111,6 +111,28 @@ export const groupEntry = (g: SongGroup): Entry => ({
   trackUri: g.trackId,
 });
 
+/**
+ * Charts of one track. The library's record list is indexed by track once (per
+ * list: changes replace the list), so long playlists don't scan every chart per song.
+ */
+const byTrack = new WeakMap<ChartRecord[], Map<string, ChartRecord[]>>();
+export function chartsFor(records: ChartRecord[], trackUri: string | null): ChartRecord[] {
+  if (!trackUri) return [];
+  let m = byTrack.get(records);
+  if (!m) {
+    m = new Map();
+    for (const r of records) {
+      const k = r.chart.meta.trackId;
+      if (!k) continue;
+      const l = m.get(k);
+      if (l) l.push(r);
+      else m.set(k, [r]);
+    }
+    byTrack.set(records, m);
+  }
+  return (m.get(trackUri) ?? []).slice();
+}
+
 export const trackEntry = (t: LibraryTrack, charts: ChartRecord[]): Entry => (rememberArt(t.uri, t.artUrl), {
   key: t.uri,
   title: t.title,
@@ -118,7 +140,7 @@ export const trackEntry = (t: LibraryTrack, charts: ChartRecord[]): Entry => (re
   album: t.album,
   artUrl: t.artUrl ?? artFor(t.uri),
   durationMs: t.durationMs,
-  charts: charts.filter((r) => r.chart.meta.trackId === t.uri),
+  charts: chartsFor(charts, t.uri),
   trackUri: t.uri,
 });
 

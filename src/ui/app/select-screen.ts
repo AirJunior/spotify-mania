@@ -32,7 +32,7 @@ import { fmtTime } from "../game-screen.ts";
 import { bestFor, hasOlderRecord, type BestRecord } from "../best-scores.ts";
 
 import type { AppContext } from "./context.ts";
-import { art, groupEntry, saveLocalPrefs, trackEntry, type Entry, type Source } from "./context.ts";
+import { art, chartsFor, groupEntry, saveLocalPrefs, trackEntry, type Entry, type Source } from "./context.ts";
 import { GROUP_LABELS, SORT_LABELS, STAR_LABELS, buildRows, kindSummary, songRowKey, songStars, type LocalGroup, type LocalSort, type Row, type SongItem, type StarFilter } from "./local-browser.ts";
 import { mountBackground } from "../../customize/backgrounds.ts";
 import { likedContextUri } from "../../integration/spicetify/controls.ts";
@@ -298,7 +298,7 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
       return;
     }
     const cached = ctx.sel.trackCache.get(source.id);
-    if (cached) return setEntries(cached.map((e) => ({ ...e, charts: ctx.chartRecords.filter((r) => r.chart.meta.trackId === e.trackUri) })));
+    if (cached) return setEntries(cached.map((e) => ({ ...e, charts: chartsFor(ctx.chartRecords, e.trackUri) })));
     wheel.classList.add("is-loading");
     setEntries([]);
     try {
@@ -306,6 +306,8 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
       const tracks = (await ctx.opts.library!.tracks(source.list)).map((t) => trackEntry(t, ctx.chartRecords));
       if (disposed || ctx.sel.current.id !== source.id) return;
       ctx.sel.trackCache.set(source.id, tracks);
+      // Keep the last few lists only (a playlist can hold 10,000 songs).
+      while (ctx.sel.trackCache.size > 6) ctx.sel.trackCache.delete(ctx.sel.trackCache.keys().next().value!);
       wheel.classList.remove("is-loading");
       setEntries(tracks);
     } catch (e) {
@@ -724,7 +726,7 @@ export function mountSelect(ctx: AppContext, c: HTMLElement): () => void {
         say("Reading Spotify's analysis for this track…");
         try {
           const set = await generateForTrack(ctx, { uri: e.trackUri!, title: e.title, artists: e.artists, album: e.album }, { style: ctx.settings.chartStyle, variation: nextVariation });
-          e.charts = ctx.chartRecords.filter((r) => r.chart.meta.trackId === e.trackUri);
+          e.charts = chartsFor(ctx.chartRecords, e.trackUri);
           const cache = ctx.sel.trackCache.get(ctx.sel.current.id);
           if (cache) for (const x of cache) if (x.trackUri === e.trackUri) x.charts = e.charts;
           ctx.sel.diffChoice.set(e.key, set.find((x) => x.meta.difficulty === "Normal")?.id ?? set[0]!.id!);

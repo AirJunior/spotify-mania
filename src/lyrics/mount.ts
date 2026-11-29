@@ -92,6 +92,7 @@ export function mountLyrics(host: HTMLElement, source: PlaybackSource, opts: Mou
         return status(l.plain?.some((x) => x.trim()) ? "unsynced" : "none");
       }
       r.setContent(items);
+      wake();
       status("synced");
       tick(performance.now());
     });
@@ -103,11 +104,33 @@ export function mountLyrics(host: HTMLElement, source: PlaybackSource, opts: Mou
     r.el.classList.toggle("is-paused", !snap.playing);
     r.frame(positionAt(snap, now) + getSettings().lyricsOffsetMs, now);
   };
+  // The loop sleeps while the lyrics can't be seen (mini panel hidden, page in the background)
+  // and slows to a few frames a second when paused with nothing moving.
+  let sleep = 0;
+  const visible = () => !document.hidden && host.isConnected && host.getClientRects().length > 0;
   const loop = (now: number) => {
+    raf = 0;
+    if (disposed) return;
+    if (!visible() || !items.length) {
+      sleep = window.setTimeout(() => ((sleep = 0), (raf = requestAnimationFrame(loop))), 500);
+      return;
+    }
+    const playing = source.snapshot(now).playing;
+    if (!playing && r.still) {
+      tick(now);
+      sleep = window.setTimeout(() => ((sleep = 0), (raf = requestAnimationFrame(loop))), 250);
+      return;
+    }
     raf = requestAnimationFrame(loop);
-    if (document.hidden || now - last < minFrame) return;
+    if (now - last < minFrame) return;
     last = now;
     tick(now);
+  };
+  const wake = () => {
+    if (disposed || raf) return;
+    if (sleep) clearTimeout(sleep);
+    sleep = 0;
+    raf = requestAnimationFrame(loop);
   };
 
   apply();
@@ -116,15 +139,17 @@ export function mountLyrics(host: HTMLElement, source: PlaybackSource, opts: Mou
   const unsub = source.subscribe((e) => {
     if (e.type === "track") load();
     else tick(performance.now());
+    wake(); // play / seek: back to full rate straight away
   });
   raf = requestAnimationFrame(loop);
   return {
     renderer: r,
-    resume: () => r.resume(),
+    resume: () => (r.resume(), wake()),
     retry: () => load(true),
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
+      if (sleep) clearTimeout(sleep);
       unsub();
       offSettings();
       r.dispose();

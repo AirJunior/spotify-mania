@@ -348,6 +348,7 @@ export function mountShell(root: HTMLElement, d: ShellDeps): () => void {
       return;
     }
     if (appScreen === "game") app.show("select"); // leaving a game ends it
+    else app.release(); // hidden Studio / Settings / Charts screens don't keep running behind pages
     appHost.hidden = true;
     pageHost.hidden = false;
     disposePage?.();

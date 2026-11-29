@@ -9,7 +9,7 @@ import { chartStars, fmtStars } from "../../charts/rating.ts";
 import type { Chart, DifficultyName } from "../../core/chart/chart.ts";
 import { el } from "../dom.ts";
 import type { RunResult } from "../game-screen.ts";
-import type { AppContext } from "./context.ts";
+import { chartsFor, type AppContext } from "./context.ts";
 import { generateForTrack } from "./spotify-charts.ts";
 import { unlockNotice } from "./achievements-screen.ts";
 import { recordMarathonProgress } from "../progress.ts";
@@ -93,7 +93,7 @@ export function startMarathon(ctx: AppContext, all: readonly MarathonSong[], o: 
       if (!song.trackUri) return "No playable chart.";
       try {
         const set = await generateForTrack(ctx, { uri: song.trackUri, title: song.title, artists: song.artists, album: song.album }, { style: ctx.settings.chartStyle, variation: 0 });
-        song.charts = ctx.chartRecords.filter((r) => r.chart.meta.trackId === song.trackUri);
+        song.charts = chartsFor(ctx.chartRecords, song.trackUri);
         return pickChart(song.charts, want, playableChart) ?? set[0]!;
       } catch (e) {
         return e instanceof Error ? e.message : String(e);

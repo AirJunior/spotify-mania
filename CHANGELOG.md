@@ -4,6 +4,20 @@ Changes are tested by the automated suite (`npm run check`) and by driving the r
 
 ## Unreleased
 
+### Performance and memory
+Measured in the project's test page, before and after:
+- **Background work.** Leaving the Studio, Settings or Charts for another page now unmounts them. Before, they stayed mounted while hidden and the Studio's gameplay preview kept animating behind every page. Song select and results are still kept, so Play returns where you were.
+- **Lyrics loops.** The mini lyrics loop sleeps while it can't be seen (it used to run about 60 times a second on every page). Paused lyrics drop to a few frames a second once nothing moves.
+  - Frame-loop calls: lyrics page 313/s → 190/s; Studio 188/s → 127/s; Home after leaving the Studio 188/s → 125/s; in game 125/s → 65/s (only the game's own loop).
+  - Page elements after 40 page changes: 877 → 625.
+- **Chart library memory.** The difficulties of a song now share one copy of their identical beat/section events and tempo points. That's about 40% less memory per song in the loaded library (49 KB → 29 KB for a generated set).
+- **Song select speed.** Finding each song's charts uses an index instead of scanning every chart for every song: 10,000 tracks against 1,000 charts went from 55 ms to 2 ms.
+- **Caps on growing data.** Song select keeps the last 6 song lists (a playlist can hold 10,000 songs). The in-memory lyrics and album-colour caches are capped, the mod transform cache no longer rebuilds a string of every note on each lookup, and the lyrics renderer reuses its layout buffer instead of allocating one every frame.
+- Checked, no change needed:
+  - The heap stays flat across repeated page changes and songs.
+  - No window or document listeners are left behind after games.
+  - The chart-generation models already load only when a chart is generated.
+
 ### Fixes and Spotify-like details
 - **Settings no longer reset.** Spotify's own code can clear the shared storage, which wiped settings, skins, presets and best scores. Everything (except caches) is now also kept in a second store (IndexedDB) and put back on start when it's missing. If that store doesn't answer within 1.5 s, the app starts anyway.
 - Playlist pages show what Spotify shows: public or private, the description, the owner with their picture, saves, song count and total length.

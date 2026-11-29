@@ -482,6 +482,7 @@ export function fetchLyrics(q: LyricsQuery, fetchFn: Fetch = fetch, opts: FetchL
     return best;
   })();
   memo.set(key, p);
+  if (memo.size > 40) memo.delete(memo.keys().next().value!); // recent songs only; older ones come from storage
   return p;
 }
 

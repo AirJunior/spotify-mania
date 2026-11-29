@@ -95,6 +95,10 @@ function fromImage(url: string): Promise<Rgb | null> {
 
 export function mountArtTint(shell: HTMLElement, source: PlaybackSource): () => void {
   const cache = new Map<string, string | null>();
+  const remember = (k: string, v: string | null) => {
+    cache.set(k, v);
+    if (cache.size > 64) cache.delete(cache.keys().next().value!);
+  };
   let uri: string | null = null;
   let enabled = true;
 
@@ -123,7 +127,7 @@ export function mountArtTint(shell: HTMLElement, source: PlaybackSource): () => 
       }
       if (!rgb && t.artUrl) rgb = await fromImage(t.artUrl);
       const color = rgb ? glowColor(rgb) : null;
-      cache.set(next, color);
+      remember(next, color);
       if (cache.size > 30) cache.delete(cache.keys().next().value!);
       if (uri === next) apply(color);
     })();

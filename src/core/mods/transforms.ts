@@ -216,7 +216,13 @@ let computeCount = 0;
 /** How many transforms were actually computed (not served from the cache); for tests. */
 export const transformComputations = () => computeCount;
 
-const fingerprint = (c: Chart) => hashString(`${c.notes.length};${c.notes.map((n) => `${n.t},${n.lane},${n.end ?? ""}`).join(";")}`);
+/** Hash of the notes, computed once per chart object (it used to rebuild a string of every note on each lookup). */
+const prints = new WeakMap<Chart, string>();
+const fingerprint = (c: Chart) => {
+  let p = prints.get(c);
+  if (p === undefined) prints.set(c, (p = hashString(`${c.notes.length};${c.notes.map((n) => `${n.t},${n.lane},${n.end ?? ""}`).join(";")}`)));
+  return p;
+};
 
 export function transformChart(source: Chart, sel: ModSelection): Transformed {
   const key = `${source.id}|${fingerprint(source)}|${chartModKey(sel)}`;

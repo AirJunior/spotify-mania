@@ -55,6 +55,27 @@ function sameContent(a: Chart, b: Chart): boolean {
   return strip(a) === strip(b);
 }
 
+/**
+ * The difficulties of one song carry identical beat/section events and tempo
+ * points; loaded from storage they are separate copies. Point them at one
+ * shared array instead (charts are never edited in place), which saves memory
+ * roughly in proportion to the number of difficulties per song.
+ */
+export function shareParts(charts: Chart[]): void {
+  const seen = new Map<string, unknown>();
+  const share = <T>(v: T): T => {
+    const k = JSON.stringify(v);
+    const hit = seen.get(k);
+    if (hit !== undefined) return hit as T;
+    seen.set(k, v);
+    return v;
+  };
+  for (const c of charts) {
+    if (c.events?.length) c.events = share(c.events);
+    if (c.timing?.bpm?.length) c.timing.bpm = share(c.timing.bpm);
+  }
+}
+
 export class ChartLibrary {
   readonly store: ChartStore;
   private readonly builtins: Chart[];
@@ -70,6 +91,7 @@ export class ChartLibrary {
   async all(): Promise<ChartRecord[]> {
     if (this.cache) return this.cache;
     const stored = await this.store.list();
+    shareParts(stored.map((s) => s.chart));
     this.cache = [
       ...this.builtins.map((chart) => ({ chart, origin: "builtin" as const, kind: "built-in" as const, addedAt: null })),
       ...stored.map((s) => ({ chart: s.chart, origin: "stored" as const, kind: kindOf(s.chart, "stored"), addedAt: s.addedAt })),
